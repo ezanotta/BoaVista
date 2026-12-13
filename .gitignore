@@ -1,0 +1,15 @@
+# segredos
+.env
+*.pem
+# dados de vendas e saídas
+EEXTRATO_*.TXT
+EEXTRATO_*.txt
+relatorios/
+importados.txt
+manifesto.txt
+verificacao_boavista_*.txt
+# ambiente
+.venv/
+ms-playwright/
+__pycache__/
+*.pyc
