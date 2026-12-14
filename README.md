@@ -315,7 +315,6 @@ Se faltar algo, o dia fica "AGUARDANDO CAIXA" no relatório e nos avisos, e é t
 * Só mexe em turno **não acertado**.
 * Cada dia e loja é um lote, com COMMIT próprio. Um erro desfaz só aquele dia e loja.
 * Não altera o de-para Conversões nem o cadastro de códigos.
-* Voucher que a Boa Vista manda como crédito (bandeiras 01401, 01402, 01403, `BV_VOUCHER_BANDEIRAS`) recebe o código de voucher do cadastro (107, 108, 109). Decisão de 14/12/2026.
 * A loja 4 não abre aos domingos (`BV_FECHADAS_DOMINGO`). Nesses dias aparece como "fechada", sem alerta.
 * Janela padrão de 3 dias até ontem (`--dias`). Em cada dia ela só age no que ainda está pendente. Assim, se uma execução falhar, a seguinte recupera.
 
