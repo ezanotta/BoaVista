@@ -272,6 +272,7 @@ class Rotina:
     # ------------------------------------------------------------------ 3. VÍNCULO (script A)
     SQL_CODIGOS = """
         SELECT v.seqtransacaopos, v.vlrtotal, v.nsu, v.tipocartao, v.rede5, v.band5, v.totparcela, v.forma,
+               v.nroempresamae, v.forma_crd,
                (SELECT MAX(c.tipo) KEEP (DENSE_RANK FIRST ORDER BY NVL(c.codmovpadrao, 'N') DESC, c.parcvlrini, c.codmovimento)
                   FROM fi_tscodmovimento c
                  WHERE c.nroempresamae = v.nroempresamae AND NVL(c.status, 'N') = 'S'
@@ -294,11 +295,41 @@ class Rotina:
                        LPAD(p.redeconvertida, 5, '0') rede5, LPAD(p.bandeiraconv, 5, '0') band5,
                        CASE p.tipocartao WHEN 'CRD' THEN TO_NUMBER(r.nroformapagtocrd)
                                          WHEN 'TCK' THEN TO_NUMBER(r.nroformapagtotck)
-                                         ELSE TO_NUMBER(r.nroformapagtocrc) END forma
+                                         ELSE TO_NUMBER(r.nroformapagtocrc) END forma,
+                       TO_NUMBER(r.nroformapagtocrd) forma_crd
                   FROM fi_tsncartaotranspos p
                   JOIN fi_tsparamretornopos r ON r.nroempresamae = p.nroempresamae
                  WHERE p.dtamovimento = :d AND p.nroempresa = :l
                    AND p.codmovimento IS NULL AND p.seqdetalhe IS NULL AND p.status IN ('I', 'R')) v"""
+
+    # Voucher (Visa/Master/Elo Voucher) que a Boa Vista manda como CRÉDITO: o cadastro só tem o código de voucher
+    # como DÉBITO (109 Visa, 107 Master, 108 Elo Voucher). Decisão do Zanotta em 14/12/2026: ajustar no script,
+    # sem mexer no cadastro nem no de-para (BV_VOUCHER_BANDEIRAS, padrão 01401,01402,01403).
+    SQL_LOOKUP = """
+        SELECT MAX(c.tipo) KEEP (DENSE_RANK FIRST ORDER BY NVL(c.codmovpadrao, 'N') DESC, c.parcvlrini, c.codmovimento) tipo,
+               MAX(c.codmovimento) KEEP (DENSE_RANK FIRST ORDER BY NVL(c.codmovpadrao, 'N') DESC, c.parcvlrini, c.codmovimento) cod
+          FROM fi_tscodmovimento c
+         WHERE c.nroempresamae = :mae AND NVL(c.status, 'N') = 'S'
+           AND c.tipo IN ('CRC', 'CRD', 'TCK') AND c.nroformapagto = :forma
+           AND c.codredetef = :rede5 AND c.codbandeiratef = :band5
+           AND NVL(:parc, 1) BETWEEN NVL(c.parcvlrini, NVL(:parc, 1)) AND NVL(c.parcvlrfim, NVL(:parc, 1))
+           AND c.idcarteira IS NULL AND c.tipocarteira IS NULL
+           AND NVL(c.indbuscaporcnpj, 'N') = 'N'"""
+
+    def ajusta_voucher(self, vendas):
+        """Venda de bandeira voucher sem código: tenta o código de voucher do cadastro (forma de débito)."""
+        vouchers = {x.strip().zfill(5) for x in (self.cfg.get("BV_VOUCHER_BANDEIRAS") or "01401,01402,01403").split(",")
+                    if x.strip()}
+        n = 0
+        for v in vendas:
+            if v["cod"] is None and v["band5"] in vouchers and v["forma_crd"] is not None:
+                r = self.q(self.SQL_LOOKUP, mae=v["nroempresamae"], forma=v["forma_crd"], rede5=v["rede5"],
+                           band5=v["band5"], parc=v["totparcela"])[0]
+                if r["cod"] is not None:
+                    v["tipo"], v["cod"], v["forma"] = r["tipo"], r["cod"], v["forma_crd"]
+                    v["voucher"] = True
+                    n += 1
+        return n
 
     SQL_CX_LIVRE = """
         SELECT a.valor
@@ -337,6 +368,7 @@ class Rotina:
                       obs="todos os turnos já acertados (só mexe em turno aberto)")
                 continue
             vendas = self.q(self.SQL_CODIGOS, d=dia, l=loja)
+            nvch = self.ajusta_voucher(vendas)
             com = [v for v in vendas if v["cod"] is not None]
             sem = [v for v in vendas if v["cod"] is None]
             livres = self.q("SELECT p.vlrtotal FROM fi_tsncartaotranspos p WHERE p.dtamovimento = :d "
@@ -357,7 +389,7 @@ class Rotina:
             if self.simular:
                 E.add(dia, loja, "gravaria código e vincularia", len(com), sum(D(v["vlrtotal"]) for v in com),
                       situacao="simulação",
-                      obs=f"~{estimativa} vínculo(s) por valor (estimativa); {len(sem)} sem código")
+                      obs=f"~{estimativa} vínculo(s) por valor (estimativa); {nvch} voucher como crédito; {len(sem)} sem código")
                 self.log(f"[vinculo] {dia:%d/%m} loja {loja}: {len(com)} com código, {len(sem)} sem código, "
                          f"~{estimativa} vínculo(s) estimado(s)")
                 continue
@@ -398,7 +430,8 @@ class Rotina:
                 novas = int(res["novas"] or 0)
                 E.add(dia, loja, "código gravado + vínculo nativo", novas, D(res["vnovas"]), lote=lote,
                       situacao="OK" if not sem else "ATENÇÃO",
-                      obs=f"{gravadas} código(s) gravado(s), {novas} ligada(s) ao caixa, {len(sem)} sem código")
+                      obs=f"{gravadas} código(s) gravado(s) ({nvch} voucher como crédito), {novas} ligada(s) ao caixa, "
+                          f"{len(sem)} sem código")
                 self.log(f"[vinculo] {lote}: {gravadas} código(s), {novas} ligada(s), {len(sem)} sem código")
                 self.historico("vinculo", dia, loja, lote, novas, res["vnovas"], "OK",
                                f"codigos {gravadas}; sem codigo {len(sem)}")
