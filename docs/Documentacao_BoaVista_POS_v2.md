@@ -62,7 +62,7 @@ O acerto do caixa continua com a tesouraria.
 
 **Local:** servidor 10.255.116.30 (Windows Server 2022), pasta `D:\Scripts\BoaVista`, Python da `.venv`.
 
-**Período:** por padrão olha os últimos 3 dias até ontem (`--dias 3`). Em cada dia e loja, só age no que ainda está pendente. Assim, se uma execução falhar, a seguinte recupera.
+**Período:** por padrão olha os últimos 3 dias até ontem (`--dias 3`). Por exemplo, uma execução às 06:30 do dia 15/12 olha de 12 a 14/12. O PDF mostra a janela analisada no cabeçalho. Em cada dia e loja, só age no que ainda está pendente. Assim, se uma execução falhar, a seguinte recupera.
 
 **Trava:** o arquivo `rotina.lock` impede duas execuções ao mesmo tempo. Uma trava com mais de 4 horas é considerada abandonada. As etapas rodam sempre na ordem 1 → 2 → 3 → 4, uma de cada vez, porque a importação do caixa e a do POS usam a mesma tabela MRLX_PDVIMPORTACAO.
 
@@ -265,7 +265,7 @@ As tabelas de backup foram criadas em 14/12, no esquema CONSINCO. O script `sql\
 2. Situação por dia e loja: caixas, acertados, turnos sem importar, vendas Boa Vista, ligadas e pendências. A loja fechada aparece como "fechada (domingo)".
 3. O que foi feito, com os lotes.
 4. Divergências:
-   * vendas Boa Vista sem vínculo, com o motivo provável;
+   * vendas Boa Vista sem vínculo, com o motivo provável. O motivo diz se é voucher (ajuste suspenso), bandeira 00196 ou 00197, outra rede ou bandeira sem código, ou venda com código mas sem par de mesmo valor no caixa;
    * lançamentos POS do caixa sem venda Boa Vista.
 5. Lançamentos ainda não conciliados, por loja, dia, tipo e código.
 6. Como desfazer, com os lotes desta execução.
@@ -427,6 +427,11 @@ Para acompanhar a execução agendada, rode `Get-Content D:\Scripts\BoaVista\rel
 * Os lançamentos POS PIX (23), POS E-COMMERCE (25) e boletos continuam com a tesouraria.
 * Dinheiro, cancelamentos, descontos e convênios não são conciliados pela rotina.
 * Caso conhecido de 05/12, loja 2: a venda de R$ 1.036,00 (NSU 24829) existe só na Boa Vista. O lançamento de R$ 26,69 (cupom 2085, PDV 19) existe só no caixa.
+* **Execução real de 13/12, rodada em 14/12 às 17:39 com janela de 11 a 13/12:** foram importadas 6 vendas Boa Vista, somando R$ 395,64.
+  * Ligaram ao caixa 2 vendas Maestro da loja 2 (R$ 6,00) e uma Visa da loja 6 (R$ 51,72).
+  * Ficaram sem código os 2 Master Voucher (loja 1 R$ 84,78 e loja 2 R$ 166,08), que é o caso já suspenso.
+  * Também ficou sem código uma **Elo Débito de R$ 87,06 na loja 1**. Esse é um caso novo, ainda **a verificar**: a hipótese é que falte no cadastro um código para essa rede e bandeira.
+  * Divergências na janela: 11 vendas Boa Vista sem vínculo (R$ 3.987,24) e 11 lançamentos POS do caixa sem venda (R$ 1.539,07).
 * **Hipótese a confirmar:** se um turno ficar aberto por esquecimento no PDV, a Boa Vista daquele dia fica em AGUARDANDO CAIXA até o turno ser fechado.
 
 ## 17. Segurança
@@ -447,5 +452,6 @@ Para acompanhar a execução agendada, rode `Get-Content D:\Scripts\BoaVista\rel
 | 14/12/2026 | Rejeição da BUSCACODMOV explicada (de-para sem zeros). Script A: loja 2 em 05/12 (29 ligadas) e de 08 a 12/12 (121 ligadas) |
 | 14/12/2026 | Concilia Todos capturado no SQL Monitor e automatizado: 36.049 linhas, 23 lotes |
 | 14/12/2026 | Rotina diária completa, regra caixa antes da Boa Vista, PDF da rotina e esta documentação |
+| 14/12/2026 | 1ª execução real da rotina (13/12): 6 vendas importadas, 3 ligadas. Elo Débito da loja 1 sem código (a verificar) |
 
 Elaborado e executado por: Emerson Zanotta - EZConnectIT.

@@ -556,8 +556,17 @@ class Rotina:
                                "vligadas": D(pv["vligadas"]) if pv else Decimal(0),
                                "situacao": sit, "obs": obs})
         for v in vendas_sobra:
-            v["motivo"] = ("sem código de movimento (rede/bandeira sem cadastro)" if v["codmovimento"] is None
-                           else "com código, sem lançamento POS de mesmo valor no caixa")
+            band = str(v["bandeira"] or "").zfill(5)
+            if v["codmovimento"] is not None:
+                v["motivo"] = "com código, sem lançamento POS de mesmo valor no caixa (ou turno já acertado)"
+            elif band in ("01401", "01402", "01403"):
+                v["motivo"] = (f"sem código: voucher {band} veio como {v['tipocartao'] or '?'} e o cadastro só tem "
+                               "código de voucher como débito (ajuste suspenso)")
+            elif band in ("00196", "00197"):
+                v["motivo"] = f"sem código: bandeira {band} sem código no cadastro (pergunta à tesouraria)"
+            else:
+                v["motivo"] = (f"sem código: rede {str(v['rede'] or '').zfill(5)} / bandeira {band} / "
+                               f"{v['tipocartao'] or '?'} {v['parcelas'] or 1}x não encontrada no cadastro (a verificar)")
         self.div = {"quadro": quadro, "vendas_sobra": vendas_sobra, "caixa_sobra": caixa_sobra,
                     "saidas": saidas}
 
