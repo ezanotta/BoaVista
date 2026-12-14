@@ -62,7 +62,7 @@ Se um dia falhar, a execução **para nesse dia** (para não pular dias) e o avi
 | `conferencia.sql` | Consultas de diagnóstico (somente leitura) no Consinco |
 | `.env.exemplo` | Modelo do `.env` (só os nomes das chaves) |
 | `requirements.txt` | Versões fixas dos pacotes Python |
-| `docs/` | Esta documentação em `.docx` e `.pdf`, e as ilustrações |
+| `docs/` | Documentação v1 e **v2** (`Documentacao_BoaVista_POS_v2.docx/.pdf/.md`, técnica completa da rotina diária), ilustrações e `diagramas_v2.py` |
 
 Pastas criadas na execução (não vão para o Git): `.venv\`, `ms-playwright\` (Chromium), `relatorios\`, arquivos `EEXTRATO_*.TXT`.
 
