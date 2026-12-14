@@ -52,6 +52,8 @@ def gerar(R):
         f"Período: <b>{R.de:%d/%m/%Y} a {R.ate:%d/%m/%Y}</b> &nbsp;·&nbsp; Execução {R.inicio:%d/%m/%Y %H:%M} "
         f"&nbsp;·&nbsp; Situação geral: <font color='{COR.get(geral, colors.black).hexval()}'><b>{geral}</b></font>"
         + (" &nbsp;·&nbsp; <b>SIMULAÇÃO: nada foi gravado no Consinco</b>" if R.simular else ""), P))
+    el.append(Paragraph("Elaborado e executado por: "
+                        + esc(R.cfg.get("PDF_ELABORADO_POR") or "Emerson Zanotta - EZConnectIT"), P))
     el.append(Spacer(1, 4))
 
     # 1. etapas

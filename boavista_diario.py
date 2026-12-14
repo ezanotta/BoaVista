@@ -568,7 +568,7 @@ def gerar_pdf_protegido(cfg, texto_resumo, senha):
         dias.append({**d, "rows": rows})
     pdf = relatorio_pdf.gerar(dias, texto_execucao=texto_resumo,
                               empresa=cfg.get("PDF_EMPRESA") or "Estancia Supermercados",
-                              elaborado=cfg.get("PDF_ELABORADO_POR") or "EZ_Bot - EZConnectIT")
+                              elaborado=cfg.get("PDF_ELABORADO_POR") or "Emerson Zanotta - EZConnectIT")
     PASTA_REL.mkdir(exist_ok=True)
     destino = PASTA_REL / f"boavista_{dt.datetime.now():%Y%m%d_%H%M%S}.pdf"
     relatorio_pdf.salvar(pdf, destino, senha)

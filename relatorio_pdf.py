@@ -78,7 +78,7 @@ def _loja(r):
     return MAPA_CNPJ.get(r["cnpj"], f"CNPJ ...{r['cnpj'][-4:]} (não mapeado)")
 
 
-def gerar(dias, texto_execucao=None, empresa="Estancia Supermercados", elaborado="EZ_Bot - EZConnectIT"):
+def gerar(dias, texto_execucao=None, empresa="Estancia Supermercados", elaborado="Emerson Zanotta - EZConnectIT"):
     """dias: lista de dicts {dia: date, proc: str, rows: [linhas do _detalhe.csv], simulacao: bool,
                               conferencia: [(loja, qtd_arq, bruto_arq, qtd_c5, valor_c5, situacao)]}
     Retorna os bytes do PDF (sem senha)."""
@@ -96,7 +96,7 @@ def gerar(dias, texto_execucao=None, empresa="Estancia Supermercados", elaborado
     el.append(Paragraph(f"<b>{esc(empresa)}</b> &nbsp;·&nbsp; Integração Boa Vista (View) x Consinco – Transações POS",
                         ParagraphStyle("t", parent=_st["Title"], fontSize=14, alignment=0, spaceAfter=2)))
     el.append(Paragraph(f"Período de vendas: <b>{per}</b> &nbsp;·&nbsp; Gerado em {agora:%d/%m/%Y %H:%M} &nbsp;·&nbsp; "
-                        f"Elaborado por: {esc(elaborado)}", P))
+                        f"Elaborado e executado por: {esc(elaborado)}", P))
     el.append(Spacer(1, 4))
     n = 0
 

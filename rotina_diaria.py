@@ -655,7 +655,7 @@ def gerar_pdf(R, senha):
         try:
             w.append(PdfReader(io.BytesIO(relatorio_pdf.gerar(
                 dias, empresa=R.cfg.get("PDF_EMPRESA") or "Estancia Supermercados",
-                elaborado=R.cfg.get("PDF_ELABORADO_POR") or "EZ_Bot - EZConnectIT"))))
+                elaborado=R.cfg.get("PDF_ELABORADO_POR") or "Emerson Zanotta - EZConnectIT"))))
         except Exception as e:
             R.log(f"Aviso: detalhe Boa Vista não entrou no PDF ({type(e).__name__}: {str(e)[:150]})")
     buf = io.BytesIO()
