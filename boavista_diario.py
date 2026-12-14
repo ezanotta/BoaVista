@@ -56,10 +56,11 @@ def sem_token(texto):
 
 
 def console_utf8():
-    """Console do Windows (cp1252) não imprime emoji/acentos de forma segura: troca para UTF-8."""
+    """Mantém o encoding do console (PowerShell cp1252/cp850 mostra os acentos certos; o .bat agendado usa
+    PYTHONIOENCODING=utf-8 no log) e troca por '?' o que o console não tem, como emoji, em vez de quebrar."""
     for fluxo in (sys.stdout, sys.stderr):
         try:
-            fluxo.reconfigure(encoding="utf-8", errors="replace")
+            fluxo.reconfigure(errors="replace")
         except Exception:
             pass
 
