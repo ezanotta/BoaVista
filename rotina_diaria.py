@@ -240,7 +240,9 @@ class Rotina:
     # ------------------------------------------------------------------ 2. BOA VISTA
     def etapa_boavista(self):
         E = self.etapas["boavista"]
-        ns = argparse.Namespace(simular=self.simular, sem_download=self.args.sem_download, recuperar=True)
+        ns = argparse.Namespace(simular=self.simular, sem_download=self.args.sem_download, recuperar=True,
+                                forcar_sem_caixa=self.args.forcar_sem_caixa,
+                                caixa_antes=self.simular and "caixa" in self.args.etapas)
         falhou = False
         for dia in self.dias:
             try:
@@ -253,7 +255,8 @@ class Rotina:
                 self.log(f"[boavista] {dia:%d/%m}: ERRO {str(e).splitlines()[0][:200]} - parei os dias seguintes")
                 break
         for s in bvd.STATUS:
-            sit = "FALHA" if ("FALHA" in s["download"] or "FALHA" in s["c5"]) else "OK"
+            sit = ("FALHA" if ("FALHA" in s["download"] or "FALHA" in s["c5"]) else
+                   "ATENÇÃO" if "AGUARDANDO CAIXA" in s["c5"] else "OK")
             if self.simular and sit == "OK":
                 sit = "simulação"
             if not s["lojas"]:
@@ -670,6 +673,8 @@ def main():
     ap.add_argument("--simular", action="store_true", help="NÃO grava nada no Consinco; só mostra o que faria")
     ap.add_argument("--sem-download", action="store_true", help="usa o TXT do View que já está na pasta")
     ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
+    ap.add_argument("--forcar-sem-caixa", action="store_true",
+                    help="importa a Boa Vista mesmo com o caixa do dia incompleto (NÃO recomendado)")
     ap.add_argument("--env", default=str(ENV_PADRAO))
     args = ap.parse_args()
     args.etapas = [e.strip() for e in args.etapas.split(",") if e.strip()]

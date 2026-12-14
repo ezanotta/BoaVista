@@ -302,6 +302,14 @@ As etapas rodam **sempre nesta ordem e nunca em paralelo**. A importação do ca
 | 4 | **concilia**: o mesmo que Concilia Todos + Salvar (CRC, CRD, TCK, CTD) | `CONCILIADO='S'`, `ORIGEM='A'` | `BV_BKP_CONC`, lote `CONC_L<loja>_<AAAAMMDD>_<HHMMSS>`, desfazer com `sql\desfazer_conciliacao.sql` |
 | 5 | **relatório**: somente leitura | — | PDF com senha, e-mail sem R$ no corpo, Discord e Telegram |
 
+**Ordem obrigatória: caixa antes da Boa Vista.** A Boa Vista de um dia só é importada quando o movimento do caixa de todas as lojas abertas já está na tesouraria. Antes de importar, o script confere três coisas:
+
+* nenhum turno do PDV pode estar sem fechamento;
+* nenhum turno fechado pode estar ainda sem importar;
+* nenhuma loja aberta pode estar sem caixa.
+
+Se faltar algo, o dia fica "AGUARDANDO CAIXA" no relatório e nos avisos, e é tentado de novo na execução seguinte. A mesma regra vale para o `boavista_diario.py` sozinho. A opção `--forcar-sem-caixa` ignora essa regra e não é recomendada.
+
 **Regras**
 
 * Só mexe em turno **não acertado**.

@@ -317,6 +317,50 @@ def relatorio(dia, arquivo, vendas, banco, info, linhas_log, modo):
     return resumo
 
 
+# ---------------------------------------------------------------- ordem: caixa ANTES da Boa Vista
+def situacao_caixa(conn, dia, cfg, ignorar_fechados_pendentes=False):
+    """Lista o que falta no caixa da tesouraria para o dia, por loja. Lista vazia = caixa completo.
+    Regra (14/12/2026): a Boa Vista do dia só é importada depois que o movimento do caixa de TODAS as lojas
+    abertas estiver na tesouraria. Bloqueia se houver:
+      - turno do PDV sem evento de fechamento (tipoevento 'F') em MFL_FINANCEIRO;
+      - turno fechado no PDV e ainda não importado em FI_TSMOVTOOPERADOR;
+      - loja sem nenhum caixa na tesouraria (exceto loja fechada aos domingos, BV_FECHADAS_DOMINGO)."""
+    lojas = [int(x) for x in (cfg.get("BV_LOJAS") or "1,2,4,6").replace(";", ",").split(",") if x.strip()]
+    fechadas = {int(x) for x in (cfg.get("BV_FECHADAS_DOMINGO") or "4").replace(";", ",").split(",") if x.strip()}
+    em = ", ".join(str(l) for l in lojas)
+    cur = conn.cursor()
+    cur.execute(f"""
+        SELECT nroempresa,
+               SUM(CASE WHEN fechou = 0 THEN 1 ELSE 0 END) abertos,
+               SUM(CASE WHEN fechou = 1 AND importado = 0 THEN 1 ELSE 0 END) nao_importados
+          FROM (SELECT b.nroempresa, b.nrocheckout, b.seqturno, b.seqoperador,
+                       MAX(CASE WHEN b.tipoevento = 'F' THEN 1 ELSE 0 END) fechou,
+                       MAX(CASE WHEN EXISTS (SELECT 1 FROM fi_tsmovtooperador z
+                                              WHERE z.codoperador = b.seqoperador AND z.nropdv = b.nrocheckout
+                                                AND z.nroempresa = b.nroempresa AND z.dtamovimento = b.dtaabertura
+                                                AND z.nroturno = b.seqturno) THEN 1 ELSE 0 END) importado
+                  FROM mfl_financeiro b
+                 WHERE b.dtaabertura >= :d AND b.dtaabertura < :d + 1
+                   AND b.nroempresa IN ({em}) AND b.seqturno > 0 AND b.seqoperador != 0
+                 GROUP BY b.nroempresa, b.nrocheckout, b.seqturno, b.seqoperador)
+         GROUP BY nroempresa""", d=dia)
+    pdv = {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in cur.fetchall()}
+    cur.execute(f"""SELECT nroempresa, COUNT(*) FROM fi_tsmovtooperador
+                     WHERE dtamovimento = :d AND nroempresa IN ({em}) GROUP BY nroempresa""", d=dia)
+    tes = {int(r[0]): int(r[1]) for r in cur.fetchall()}
+    faltas = []
+    for l in lojas:
+        abertos, nao_imp = pdv.get(l, (0, 0))
+        nome = LOJAS.get(l, f"loja {l}")
+        if abertos:
+            faltas.append(f"{nome}: {abertos} turno(s) sem fechamento no PDV")
+        if nao_imp and not ignorar_fechados_pendentes:
+            faltas.append(f"{nome}: {nao_imp} turno(s) fechado(s) ainda não importado(s) na tesouraria")
+        if not tes.get(l) and not nao_imp and not abertos and not (dia.weekday() == 6 and l in fechadas):
+            faltas.append(f"{nome}: sem caixa na tesouraria")
+    return faltas
+
+
 # ---------------------------------------------------------------- principal
 def processar_dia(dia, cfg, conn, args):
     """Processa um dia. Retorna o resumo por loja; levanta exceção em erro."""
@@ -334,6 +378,19 @@ def processar_dia(dia, cfg, conn, args):
         STATUS.append(st)
         if ja:
             log(f"Consinco já tem {ja} transações em {dia:%d/%m/%Y}: NÃO vou importar de novo", linhas_log)
+        elif not getattr(args, "forcar_sem_caixa", False):
+            st["etapa"] = "conferência do caixa"
+            # na simulação da rotina completa a etapa 1 importaria os turnos fechados antes; aqui só bloqueia o resto
+            faltas = situacao_caixa(conn, dia, cfg, ignorar_fechados_pendentes=getattr(args, "caixa_antes", False))
+            if faltas:
+                for f in faltas:
+                    log(f"Caixa incompleto: {f}", linhas_log)
+                log("Boa Vista NÃO importada: o movimento do caixa tem que estar na tesouraria antes "
+                    "(será tentado de novo na próxima execução; --forcar-sem-caixa ignora esta regra)", linhas_log)
+                st["download"] = "não feito (AGUARDANDO CAIXA)"
+                st["c5"] = "AGUARDANDO CAIXA: " + "; ".join(faltas)
+                return []
+            log("Caixa do dia completo na tesouraria: pode importar a Boa Vista", linhas_log)
 
         if not args.sem_download:
             if arquivo.exists():
@@ -450,7 +507,8 @@ def testar(env: Path) -> int:
 
 def montar_aviso(de, ate, erro, simular, recuperar, com_valores=True):
     falhou = bool(erro) or any("FALHA" in s["download"] or "FALHA" in s["c5"] for s in STATUS)
-    divergente = any(l[5] == "DIVERGENTE" for s in STATUS for l in s["lojas"])
+    divergente = (any(l[5] == "DIVERGENTE" for s in STATUS for l in s["lojas"])
+                  or any("AGUARDANDO CAIXA" in s["c5"] for s in STATUS))
     if falhou:
         titulo = "❌ BoaVista POS: FALHA"
     elif divergente:
@@ -527,6 +585,8 @@ def main():
     ap.add_argument("--env", default=str(ENV_PADRAO))
     ap.add_argument("--simular", action="store_true", help="não grava no Consinco")
     ap.add_argument("--sem-download", action="store_true")
+    ap.add_argument("--forcar-sem-caixa", action="store_true",
+                    help="importa a Boa Vista mesmo com o caixa do dia incompleto na tesouraria (NÃO recomendado)")
     ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
     ap.add_argument("--testar-aviso", action="store_true", help="só envia uma mensagem de teste")
     ap.add_argument("--testar", action="store_true",
