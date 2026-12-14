@@ -23,7 +23,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Arquivos = @("boavista_diario.py", "importa_pos_consinco.py", "conferencia.sql", "instalar_boavista_servidor.ps1", "executar_boavista.bat", "agendar_boavista.ps1", "notificar.py", "relatorio_pdf.py")
+$Arquivos = @("boavista_diario.py", "importa_pos_consinco.py", "conferencia.sql", "instalar_boavista_servidor.ps1", "executar_boavista.bat", "agendar_boavista.ps1", "notificar.py", "relatorio_pdf.py", "rotina_diaria.py", "rotina_pdf.py", "executar_rotina.bat", "sql\criar_tabelas_backup.sql", "sql\desfazer_vinculo.sql", "sql\desfazer_conciliacao.sql", "sql\listar_lotes.sql")
 $Pacotes  = @("oracledb==26.2.0", "playwright==1.66.0", "pypdf==7.3.1", "cryptography==51.0.1", "reportlab==5.1.3")
 $ChavesObrig = @("ORACLE_HOST", "ORACLE_USER", "ORACLE_PASSWORD", "VIEW_USUARIO", "VIEW_SENHA")
 
@@ -49,7 +49,10 @@ if ($Copiar) {
     foreach ($a in $Arquivos) {
         $src = Join-Path $Origem $a
         if (-not (Test-Path $src)) { throw "Nao achei $src" }
-        Copy-Item $src (Join-Path $Destino $a) -Force
+        $dst = Join-Path $Destino $a
+        $dir = Split-Path -Parent $dst
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Copy-Item $src $dst -Force
         $hash = (Get-FileHash $src -Algorithm SHA256).Hash
         $manifesto += "$a;$hash"
         Write-Host "  copiado $a"
@@ -207,5 +210,6 @@ if ($falhas -eq 0) {
     Write-Host "  cd $pasta"
     Write-Host "  .\.venv\Scripts\python.exe boavista_diario.py --testar-aviso     (mensagem de teste no Telegram, Discord e e-mail)"
     Write-Host "  Start-ScheduledTask -TaskName 'BoaVista POS'                      (roda a tarefa agendada agora)"
+    Write-Host "  .\.venv\Scripts\python.exe rotina_diaria.py --simular             (rotina completa D-1 SEM gravar nada)"
 }
 exit $falhas

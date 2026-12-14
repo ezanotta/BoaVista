@@ -25,6 +25,7 @@ Roda todo dia às 07:00 no servidor **10.255.116.30** (Windows Server 2022), pas
 12. [Solução de problemas](#12-solução-de-problemas)
 13. [Segurança](#13-segurança)
 14. [Histórico](#14-histórico)
+15. [Rotina diária completa (caixa + Boa Vista + conciliação)](#15-rotina-diária-completa-caixa--boa-vista--conciliação)
 
 ---
 
@@ -54,6 +55,10 @@ Se um dia falhar, a execução **para nesse dia** (para não pular dias) e o avi
 | `executar_boavista.bat` | Chamado pela tarefa agendada; grava `relatorios\execucao_agendada.log` |
 | `agendar_boavista.ps1` | Cria a tarefa agendada **BoaVista POS** (padrão 07:00) |
 | `instalar_boavista_servidor.ps1` | Copia do notebook para o servidor (`-Copiar`, `-CopiarEnv`) e instala/verifica no servidor (`-Instalar`) |
+| `rotina_diaria.py` | **Rotina diária completa D-1** (seção 15): importa caixa, Boa Vista, vínculo (script A), Concilia Todos, PDF e avisos |
+| `rotina_pdf.py` | PDF da rotina (etapas, quadro dia × loja, lotes, divergências, saídas pendentes) |
+| `executar_rotina.bat` | Chamado pela tarefa **BoaVista Rotina Diaria**; grava `relatorios\execucao_rotina.log` |
+| `sql\` | `criar_tabelas_backup.sql`, `desfazer_vinculo.sql`, `desfazer_conciliacao.sql`, `listar_lotes.sql` |
 | `conferencia.sql` | Consultas de diagnóstico (somente leitura) no Consinco |
 | `.env.exemplo` | Modelo do `.env` (só os nomes das chaves) |
 | `requirements.txt` | Versões fixas dos pacotes Python |
@@ -282,3 +287,49 @@ Status possíveis por dia: Download `OK (N vendas)`, `SEM VENDAS`, `FALHA: …`;
 | 13/12/2026 | Avisos Telegram/Discord/e-mail, PDF detalhado com senha, correção de parceladas |
 
 Período 04 a 12/12/2026: 268 vendas, R$ 27.336,94 bruto, R$ 26.955,88 líquido, R$ 381,06 de taxa, todas com status "I" no C5 e batendo com o arquivo.
+
+
+## 15. Rotina diária completa (caixa + Boa Vista + conciliação)
+
+`rotina_diaria.py` junta numa execução, para D-1, tudo o que foi feito à mão em 14/12/2026.
+As etapas rodam **sempre nesta ordem e nunca em paralelo**. A importação do caixa e a do POS usam a mesma tabela `MRLX_PDVIMPORTACAO`, por isso há também um arquivo de trava, `rotina.lock`.
+
+| # | Etapa | O que grava | Backup / desfazer |
+|---|---|---|---|
+| 1 | **caixa**: turnos fechados no PDV e não importados (`FIP_TSN_IMPORTACAOFRENTES`, mesmos parâmetros de 14/12) | turnos novos na tesouraria | turnos listados em `relatorios\historico_rotina.csv` (sem desfazer automático) |
+| 2 | **boavista**: download no View e importação POS (`boavista_diario.py`) | vendas em `FI_TSNCARTAOTRANSPOS` | já existente |
+| 3 | **vinculo** (script A): código de movimento na venda (rede/bandeira com zeros à esquerda) e `FIP_ENCONTRAPOSTSN` nativa | vendas → P e linha POS do caixa ligada | `BV_BKP_POS` e `BV_BKP_CX`, lote `L<loja>_<AAAAMMDD>_<HHMMSS>`, desfazer com `sql\desfazer_vinculo.sql` |
+| 4 | **concilia**: o mesmo que Concilia Todos + Salvar (CRC, CRD, TCK, CTD) | `CONCILIADO='S'`, `ORIGEM='A'` | `BV_BKP_CONC`, lote `CONC_L<loja>_<AAAAMMDD>_<HHMMSS>`, desfazer com `sql\desfazer_conciliacao.sql` |
+| 5 | **relatório**: somente leitura | — | PDF com senha, e-mail sem R$ no corpo, Discord e Telegram |
+
+**Regras**
+
+* Só mexe em turno **não acertado**.
+* Cada dia e loja é um lote, com COMMIT próprio. Um erro desfaz só aquele dia e loja.
+* Não altera o de-para Conversões nem o cadastro de códigos.
+* A loja 4 não abre aos domingos (`BV_FECHADAS_DOMINGO`). Nesses dias aparece como "fechada", sem alerta.
+* Janela padrão de 3 dias até ontem (`--dias`). Em cada dia ela só age no que ainda está pendente. Assim, se uma execução falhar, a seguinte recupera.
+
+**Uso** (servidor, `D:\Scripts\BoaVista`):
+
+```
+.\.venv\Scripts\python.exe rotina_diaria.py --simular            # nada gravado
+.\.venv\Scripts\python.exe rotina_diaria.py --simular --sem-aviso
+.\.venv\Scripts\python.exe rotina_diaria.py                      # executa (D-3..D-1, só o pendente)
+.\.venv\Scripts\python.exe rotina_diaria.py --data 14/12/2026 --dias 1
+.\.venv\Scripts\python.exe rotina_diaria.py --etapas caixa,boavista
+```
+
+**Agendamento**: ainda não ativado. Quando for liberado, rode como administrador:
+
+```
+powershell -ExecutionPolicy Bypass -File .\agendar_boavista.ps1 -Rotina -Hora 06:30
+```
+
+Esse comando cria a tarefa "BoaVista Rotina Diaria" e desativa a antiga "BoaVista POS", para que as duas não rodem juntas.
+
+**Saídas** (em `relatorios\`):
+
+* `rotina_<dia>_<execução>.pdf` (com senha) e `.txt`
+* `historico_rotina.csv`
+* `execucao_rotina.log`
