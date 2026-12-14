@@ -21,6 +21,7 @@ Uso (na pasta Downloads\\BoaVista):
 import argparse
 import csv
 import datetime as dt
+import re
 import sys
 from collections import defaultdict
 from decimal import Decimal
@@ -48,8 +49,23 @@ LOJAS = {1: "01 ARACA", 2: "02 CENTRO", 3: "03 CANGUERA", 4: "04 VILLACA", 5: "0
          200: "200 HOLDING"}
 
 
+def sem_token(texto):
+    """Esconde o token de sessão do View (JWT na URL /ecard-ui/token/...) e qualquer outro JWT."""
+    texto = re.sub(r"(/token/)[^\s?&]+", r"\1***", str(texto))
+    return re.sub(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", "***", texto)
+
+
+def console_utf8():
+    """Console do Windows (cp1252) não imprime emoji/acentos de forma segura: troca para UTF-8."""
+    for fluxo in (sys.stdout, sys.stderr):
+        try:
+            fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def log(msg, linhas_log):
-    linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}"
+    linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {sem_token(msg)}"
     print(linha, flush=True)
     linhas_log.append(linha)
 
@@ -211,7 +227,8 @@ def relatorio(dia, arquivo, vendas, banco, info, linhas_log, modo):
     for v in vendas:
         if v["empresa"] is None:
             v["empresa"] = loja_cnpj.get(v["cnpj"])
-        v["loja"] = LOJAS.get(v["empresa"], f"empresa {v['empresa']}") if v["empresa"] else f"CNPJ {v['cnpj']}"
+        v["loja"] = (LOJAS.get(v["empresa"], f"empresa {v['empresa']}") if v["empresa"]
+                     else relatorio_pdf.MAPA_CNPJ.get(v["cnpj"], f"CNPJ {v['cnpj']}"))
 
     por_loja = defaultdict(lambda: defaultdict(Decimal))
     por_loja_tipo = defaultdict(lambda: defaultdict(lambda: [0, Decimal(0)]))
@@ -576,6 +593,7 @@ def enviar_avisos(cfg, de, ate, erro, args):
 
 
 def main():
+    console_utf8()
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", help="DD/MM/AAAA (padrão: ontem)")
     ap.add_argument("--ate", help="DD/MM/AAAA: processa de --data até esta data, um dia por vez")

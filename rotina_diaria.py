@@ -111,7 +111,7 @@ class Rotina:
 
     # ------------------------------------------------------------------ util
     def log(self, msg):
-        linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}"
+        linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {bvd.sem_token(msg)}"
         print(linha, flush=True)
         self.log_linhas.append(linha)
 
@@ -174,7 +174,7 @@ class Rotina:
         E = self.etapas["caixa"]
         pend = self.turnos_pendentes(self.de, self.ate)
         if not pend:
-            E.msgs.append("Nenhum turno fechado pendente de importação.")
+            E.msgs.append("0 turno(s) fechado(s) pendente(s) de importação: caixa em dia no período.")
         falhas = 0
         for (dia, loja), turnos in sorted(pend.items(), key=lambda x: (x[0][1], x[0][0])):
             if self.simular:
@@ -410,7 +410,9 @@ class Rotina:
                 self.log(f"[vinculo] {lote}: ERRO, desfeito (ROLLBACK): {msg}")
                 self.historico("vinculo", dia, loja, lote, 0, 0, "FALHA", msg)
         if not E.linhas:
-            E.msgs.append("Nenhuma venda Boa Vista pendente de vínculo no período.")
+            E.msgs.append("0 venda(s) Boa Vista pendente(s) de vínculo no período"
+                          + (" (na simulação, as vendas que a etapa 2 importaria ainda não estão no C5)"
+                             if self.simular and "boavista" in self.args.etapas else "") + ".")
         E.status = ("SIMULAÇÃO" if self.simular else "FALHA" if falhas else
                     "ATENÇÃO" if any(l["situacao"] != "OK" for l in E.linhas) else "OK")
 
@@ -433,7 +435,7 @@ class Rotina:
                                AND a.nroempresa IN ({self.in_lojas})
                              GROUP BY a.dtamovimento, a.nroempresa ORDER BY 2, 1""", de=self.de, ate=self.ate)
         if not grupos:
-            E.msgs.append("Nenhum lançamento de cartão pendente de conciliação no período.")
+            E.msgs.append("0 lançamento(s) de cartão pendente(s) de conciliação no período.")
         falhas = 0
         for g in grupos:
             dia, loja = g["dia"].date(), int(g["loja"])
@@ -665,6 +667,7 @@ def gerar_pdf(R, senha):
 
 
 def main():
+    bvd.console_utf8()
     ap = argparse.ArgumentParser(description="Rotina diária BoaVista POS x Caixa (D-1)")
     ap.add_argument("--data", help="último dia a processar DD/MM/AAAA (padrão: ontem)")
     ap.add_argument("--dias", type=int, default=3,
@@ -697,6 +700,17 @@ def main():
                 R.log(f"--- {NOME_ETAPA[k]}")
                 try:
                     getattr(R, f"etapa_{k}")()
+                    E = R.etapas[k]
+                    for l in E.linhas:
+                        if l["situacao"] == "ATENÇÃO" and k != "boavista":
+                            R.log(f"[{k}] {l['dia']:%d/%m} loja {l['loja']}: {l['acao']}"
+                                  + (f" ({l['qtd']})" if l["qtd"] is not None else "")
+                                  + (f" - {l['obs']}" if l["obs"] else "") + " [ATENÇÃO]")
+                    for m in E.msgs:
+                        R.log(f"[{k}] {m}")
+                    if not E.linhas and not E.msgs:
+                        R.log(f"[{k}] nada pendente no período")
+                    R.log(f"[{k}] resultado: {E.status}")
                 except Exception as e:
                     R.conn.rollback()
                     R.etapas[k].status = "FALHA"
