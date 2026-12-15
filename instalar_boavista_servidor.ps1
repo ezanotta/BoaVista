@@ -23,7 +23,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Arquivos = @("boavista_diario.py", "importa_pos_consinco.py", "conferencia.sql", "instalar_boavista_servidor.ps1", "executar_boavista.bat", "agendar_boavista.ps1", "notificar.py", "relatorio_pdf.py", "rotina_diaria.py", "rotina_pdf.py", "executar_rotina.bat", "sql\criar_tabelas_backup.sql", "sql\desfazer_vinculo.sql", "sql\desfazer_conciliacao.sql", "sql\listar_lotes.sql")
+$Arquivos = @("boavista_diario.py", "importa_pos_consinco.py", "conferencia.sql", "instalar_boavista_servidor.ps1", "executar_boavista.bat", "agendar_boavista.ps1", "notificar.py", "relatorio_pdf.py", "rotina_diaria.py", "rotina_pdf.py", "relatorio_parametros_tesouraria.py", "executar_rotina.bat", "sql\criar_tabelas_backup.sql", "sql\desfazer_vinculo.sql", "sql\desfazer_conciliacao.sql", "sql\listar_lotes.sql")
 $Pacotes  = @("oracledb==26.2.0", "playwright==1.66.0", "pypdf==7.3.1", "cryptography==51.0.1", "reportlab==5.1.3")
 $ChavesObrig = @("ORACLE_HOST", "ORACLE_USER", "ORACLE_PASSWORD", "VIEW_USUARIO", "VIEW_SENHA")
 

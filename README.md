@@ -57,6 +57,7 @@ Se um dia falhar, a execução **para nesse dia** (para não pular dias) e o avi
 | `instalar_boavista_servidor.ps1` | Copia do notebook para o servidor (`-Copiar`, `-CopiarEnv`) e instala/verifica no servidor (`-Instalar`) |
 | `rotina_diaria.py` | **Rotina diária completa D-1** (seção 15): importa caixa, Boa Vista, vínculo (script A), Concilia Todos, PDF e avisos |
 | `rotina_pdf.py` | PDF da rotina (etapas, quadro dia × loja, lotes, divergências, saídas pendentes) |
+| `relatorio_parametros_tesouraria.py` | Relatório SOMENTE LEITURA de todos os parâmetros da Tesouraria (PDF, XLSX e CSV) |
 | `executar_rotina.bat` | Chamado pela tarefa **BoaVista Rotina Diaria**; grava `relatorios\execucao_rotina.log` |
 | `sql\` | `criar_tabelas_backup.sql`, `desfazer_vinculo.sql`, `desfazer_conciliacao.sql`, `listar_lotes.sql` |
 | `conferencia.sql` | Consultas de diagnóstico (somente leitura) no Consinco |
@@ -341,3 +342,14 @@ Esse comando cria a tarefa "BoaVista Rotina Diaria" e desativa a antiga "BoaVist
 * `rotina_<dia>_<execução>.pdf` (com senha) e `.txt`
 * `historico_rotina.csv`
 * `execucao_rotina.log`
+
+## 16. Fluxograma para o cliente e relatório de parâmetros
+
+- `docs/img/12_fluxograma_cliente.png`: fluxograma ilustrado da rotina diária, enviado à Tesouraria (gerador: `docs/fluxograma_cliente.py`).
+- `relatorio_parametros_tesouraria.py`: abre transação READ ONLY e só faz SELECT. Gera `relatorios\parametros_tesouraria_<ts>\` com PDF, XLSX (se houver openpyxl) e CSV por tabela.
+
+```
+.\.venv\Scripts\python.exe relatorio_parametros_tesouraria.py --max-linhas 5000
+```
+
+Ainda não executado no servidor (testado só com dados simulados).
