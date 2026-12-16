@@ -59,7 +59,7 @@ Na pasta do servidor `D:\Scripts\BoaVista` (a mesma da "BoaVista Rotina Diaria",
    cd D:\Scripts\BoaVista\sem_pos
    powershell -ExecutionPolicy Bypass -File .\agendar_view_completo.ps1 -Hora 09:00
    ```
-   Cria a tarefa **"BoaVista SemPOS Pagamentos"** (diária, usuário conectado ou não). Não altera a "BoaVista Rotina Diaria";
+   Confere/cria as pastas `SemPOS_Todas`, `PagamentosAjustes` (cada uma com `log`), `relatorios_view` e `relatorios` dentro de `D:\Scripts\BoaVista` e mostra a estrutura. Cria a tarefa **"BoaVista SemPOS Pagamentos"** (diária, usuário conectado ou não). Não altera a "BoaVista Rotina Diaria";
    recusa o mesmo horário dela.
 3. Testar: `Start-ScheduledTask -TaskName 'BoaVista SemPOS Pagamentos'`
    Log: `D:\Scripts\BoaVista\relatorios\execucao_view_completo.log`

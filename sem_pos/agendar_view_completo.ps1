@@ -39,6 +39,16 @@ if ($rotina) {
     }
 }
 
+# Estrutura de pastas dentro de D:\Scripts\BoaVista (cria o que faltar e mostra)
+Write-Host ""
+Write-Host "Pastas em ${Base}:"
+foreach ($sub in "SemPOS_Todas", "SemPOS_Todas\log", "PagamentosAjustes", "PagamentosAjustes\log", "relatorios_view", "relatorios") {
+    $d = Join-Path $Base $sub
+    if (Test-Path $d) { Write-Host "  [ok]    $d" }
+    else { New-Item -ItemType Directory -Path $d | Out-Null; Write-Host "  [criada] $d" -ForegroundColor Yellow }
+}
+Write-Host ""
+
 wevtutil set-log Microsoft-Windows-TaskScheduler/Operational /enabled:true
 
 $Usuario = "$env:USERDOMAIN\$env:USERNAME"
