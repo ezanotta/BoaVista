@@ -18,7 +18,7 @@ Operadora sem movimento no dia: o View não mostra "Gerar TXT", nada é salvo e 
 
 ## Instalação
 Mesma do projeto POS (`pip install playwright` e `python -m playwright install chromium`).
-O `.env` precisa de `VIEW_USUARIO` e `VIEW_SENHA`; se não houver `.env` nesta pasta, usa o da pasta de cima.
+O `.env` precisa de `VIEW_USUARIO` e `VIEW_SENHA`. Procura igual ao projeto POS: `BOAVISTA_ENV`, `.env` nesta pasta, na pasta de cima e por fim `C:\Users\e_zan\OneDrive\Estancia\consinco_acesso\.env`.
 
 ## Uso
 ```

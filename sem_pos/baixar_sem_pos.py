@@ -249,7 +249,7 @@ def main():
     ap.add_argument("--ate", help="último dia DD/MM/AAAA (baixa um dia por vez)")
     ap.add_argument("--op", action="append", help="só esta operadora (pode repetir). Padrão: todas")
     ap.add_argument("--pasta", default=str(PASTA / "arquivos"), help="onde salvar os TXT")
-    ap.add_argument("--env", default=str(PASTA / ".env"), help="arquivo .env com VIEW_USUARIO/VIEW_SENHA")
+    ap.add_argument("--env", help="arquivo .env com VIEW_USUARIO/VIEW_SENHA")
     ap.add_argument("--refazer", action="store_true", help="baixa de novo mesmo se já existir")
     ap.add_argument("--listar-op", action="store_true", help="só lista as operadoras da tela")
     args = ap.parse_args()
@@ -261,9 +261,13 @@ def main():
     if fim >= dt.date.today():
         sys.exit("o último dia tem que ser no máximo ontem")
     dias = [ini + dt.timedelta(days=i) for i in range((fim - ini).days + 1)]
-    env = Path(args.env)
-    if not env.exists() and (PASTA.parent / ".env").exists():
-        env = PASTA.parent / ".env"      # reaproveita o .env do projeto POS
+    env = Path(args.env) if args.env else None
+    if env is None:
+        # mesma ordem do projeto POS: BOAVISTA_ENV, .env aqui, .env da pasta de cima, .env do consinco_acesso
+        candidatos = [Path(os.environ["BOAVISTA_ENV"])] if os.environ.get("BOAVISTA_ENV") else []
+        candidatos += [PASTA / ".env", PASTA.parent / ".env",
+                       Path(r"C:\Users\e_zan\OneDrive\Estancia\consinco_acesso\.env")]
+        env = next((c for c in candidatos if c.exists()), candidatos[-1])
     cfg = ler_env(env)
     sys.exit(executar(cfg, dias, args.op, Path(args.pasta), args.refazer, args.listar_op))
 
