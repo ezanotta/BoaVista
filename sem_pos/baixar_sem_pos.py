@@ -151,6 +151,8 @@ def baixar_uma(page, op: str, dia: dt.date, destino: Path, pasta_log, PwTimeout)
     try:
         gerar.wait_for(state="visible", timeout=60000)
     except PwTimeout:
+        # guarda o print para conferir se foi "sem movimento" de verdade ou lentidão do View
+        foto(page, pasta_log, f"sem_movimento_{re.sub(r'[^A-Z0-9]', '', op.upper())}_{dia:%d%m%Y}")
         return False
     with page.expect_download() as d:
         gerar.click()
