@@ -30,3 +30,23 @@ executar_sem_pos.bat --listar-op                      (só mostra as operadoras)
 executar_sem_pos.bat --refazer                        (baixa de novo o que já existe)
 ```
 Esta etapa só baixa os arquivos. A importação no Consinco fica para depois.
+
+## Rotina completa (recomendada): `baixar_view_completo.py`
+Um login só, e para cada dia baixa os dois arquivos com **Op. de Cartões = TODAS**, cada um na sua pasta:
+
+| Arquivo | Data usada | Pasta | Nome |
+|---|---|---|---|
+| Transações Sem POS | Período de Vendas | `..\SemPOS_Todas` | `SEMPOS_TODAS_DDMMAAAA.TXT` |
+| Pagamento E Ajustes | Período de Pagamento | `..\PagamentosAjustes` | `PAGAJ_DDMMAAAA.TXT` |
+
+Em 16/12/2026 o Sem POS com TODAS foi comparado com o baixado por operadora (01 a 15/12): idêntico linha a linha
+(`compara_sem_pos.py`). A operadora fica na coluna 5 de cada linha.
+
+```
+executar_view_completo.bat                                (ontem)
+executar_view_completo.bat --data 01/12/2026 --ate 15/12/2026
+executar_view_completo.bat --so-sem-pos | --so-pagamentos | --refazer
+```
+Relatórios: um em cada pasta e o log geral em `..\relatorios_view`.
+Layout Pagamento E Ajustes: col. 2 B = pagamento / A = ajuste; col. 12 bruto (venda inteira nas parceladas),
+col. 13 líquido (use este na baixa; nos ajustes vem só ele, pode ser + ou -), col. 14 taxa, col. 19 banco, col. 23 cód. ajuste.
