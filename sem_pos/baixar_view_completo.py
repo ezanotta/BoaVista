@@ -12,6 +12,7 @@ Uso (na pasta sem_pos):
   python baixar_view_completo.py                                  (ontem)
   python baixar_view_completo.py --data 15/12/2026
   python baixar_view_completo.py --data 01/12/2026 --ate 15/12/2026
+  python baixar_view_completo.py --recuperar 3      (agendado: últimos 3 dias até ontem, pula o que já existe)
   --so-sem-pos | --so-pagamentos     baixa só um dos dois
   --refazer                          baixa de novo o que já existe
   --pasta-sem-pos / --pasta-pagamentos   trocam as pastas
@@ -144,6 +145,8 @@ def main():
     ap = argparse.ArgumentParser(description="Baixa do View Sem POS (TODAS) e Pagamento E Ajustes (TODAS).")
     ap.add_argument("--data", help="dia DD/MM/AAAA (padrão: ontem)")
     ap.add_argument("--ate", help="último dia DD/MM/AAAA (um dia por vez)")
+    ap.add_argument("--recuperar", type=int, metavar="N",
+                    help="agendado: últimos N dias até ontem; os que já têm arquivo são pulados")
     ap.add_argument("--pasta-sem-pos", default=str(PASTA.parent / "SemPOS_Todas"))
     ap.add_argument("--pasta-pagamentos", default=str(PASTA.parent / "PagamentosAjustes"))
     ap.add_argument("--so-sem-pos", action="store_true")
@@ -153,8 +156,14 @@ def main():
     a = ap.parse_args()
     if a.so_sem_pos and a.so_pagamentos:
         sys.exit("use só um de --so-sem-pos / --so-pagamentos")
-    ini = data_br(a.data) if a.data else dt.date.today() - dt.timedelta(days=1)
-    fim = data_br(a.ate) if a.ate else ini
+    if a.recuperar:
+        if a.data or a.ate:
+            sys.exit("use --recuperar OU --data/--ate")
+        fim = dt.date.today() - dt.timedelta(days=1)
+        ini = fim - dt.timedelta(days=max(a.recuperar, 1) - 1)
+    else:
+        ini = data_br(a.data) if a.data else dt.date.today() - dt.timedelta(days=1)
+        fim = data_br(a.ate) if a.ate else ini
     if fim < ini:
         sys.exit("--ate é antes de --data")
     if fim >= dt.date.today():

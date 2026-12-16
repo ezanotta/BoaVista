@@ -50,3 +50,20 @@ executar_view_completo.bat --so-sem-pos | --so-pagamentos | --refazer
 Relatórios: um em cada pasta e o log geral em `..\relatorios_view`.
 Layout Pagamento E Ajustes: col. 2 B = pagamento / A = ajuste; col. 12 bruto (venda inteira nas parceladas),
 col. 13 líquido (use este na baixa; nos ajustes vem só ele, pode ser + ou -), col. 14 taxa, col. 19 banco, col. 23 cód. ajuste.
+
+## Servidor (Windows Server 2022) – tarefa agendada separada
+Na pasta do servidor `D:\Scripts\BoaVista` (a mesma da "BoaVista Rotina Diaria", que já tem `.venv`, `ms-playwright` e `.env`):
+1. Copie esta pasta para `D:\Scripts\BoaVista\sem_pos`.
+2. PowerShell como administrador:
+   ```
+   cd D:\Scripts\BoaVista\sem_pos
+   powershell -ExecutionPolicy Bypass -File .\agendar_view_completo.ps1 -Hora 09:00
+   ```
+   Cria a tarefa **"BoaVista SemPOS Pagamentos"** (diária, usuário conectado ou não). Não altera a "BoaVista Rotina Diaria";
+   recusa o mesmo horário dela.
+3. Testar: `Start-ScheduledTask -TaskName 'BoaVista SemPOS Pagamentos'`
+   Log: `D:\Scripts\BoaVista\relatorios\execucao_view_completo.log`
+   Arquivos: `D:\Scripts\BoaVista\SemPOS_Todas` e `D:\Scripts\BoaVista\PagamentosAjustes`
+
+Cada execução pega os últimos 3 dias até ontem (`--recuperar 3`) e pula o que já existe, então um dia com o servidor
+desligado é recuperado no dia seguinte. Para baixar de novo um dia: `executar_view_servidor.bat --data 15/12/2026 --refazer`.
