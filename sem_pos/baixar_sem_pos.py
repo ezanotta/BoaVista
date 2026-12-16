@@ -247,7 +247,9 @@ def executar(cfg, dias, ops_pedidas, pasta: Path, refazer: bool, so_listar: bool
             log(f"View: operadoras na tela: {', '.join(da_tela)}")
             if so_listar:
                 return 0
-            if ops_pedidas:
+            if ops_pedidas and [o.upper() for o in ops_pedidas] == ["TODAS"]:
+                ops = ["TODAS"]          # um arquivo só por dia, Op. de Cartões = TODAS
+            elif ops_pedidas:
                 faltam = [o for o in ops_pedidas if o.upper() not in (t.upper() for t in da_tela)]
                 if faltam:
                     raise RuntimeError(f"operadora(s) não existem na tela: {faltam}")
@@ -304,7 +306,7 @@ def main():
     ap = argparse.ArgumentParser(description="Baixa do View o TXT Sem POS, um arquivo por operadora.")
     ap.add_argument("--data", help="dia de vendas DD/MM/AAAA (padrão: ontem)")
     ap.add_argument("--ate", help="último dia DD/MM/AAAA (baixa um dia por vez)")
-    ap.add_argument("--op", action="append", help="só esta operadora (pode repetir). Padrão: todas")
+    ap.add_argument("--op", action="append", help="só esta operadora (pode repetir). Padrão: uma por vez. --op TODAS = um arquivo só com todas")
     ap.add_argument("--pasta", default=str(PASTA / "arquivos"), help="onde salvar os TXT")
     ap.add_argument("--env", help="arquivo .env com VIEW_USUARIO/VIEW_SENHA")
     ap.add_argument("--refazer", action="store_true", help="baixa de novo mesmo se já existir")
