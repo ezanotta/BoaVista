@@ -34,9 +34,39 @@ SEL_TIPO = "select:has(option:text-is('Pagamento E Ajustes'))"
 
 
 def contar(arquivo: Path):
-    """Linhas e soma dos valores numéricos da coluna de valor bruto, se o layout for o mesmo do Sem POS.
-    O layout do Pagamento E Ajustes ainda não foi conferido: o valor serve só como referência."""
-    return base.contar(arquivo)
+    """Linhas e valor LÍQUIDO (coluna 13). Linhas 'B' = pagamento (bruto col.12, líquido col.13, taxa col.14);
+    linhas 'A' = ajuste, só com líquido (negativo) na col.13. O líquido já inclui os ajustes."""
+    linhas, liquido = 0, Decimal("0")
+    for l in arquivo.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not l.strip():
+            continue
+        linhas += 1
+        partes = l.split("|")
+        try:
+            liquido += Decimal(partes[12])
+        except Exception:
+            pass
+    return linhas, liquido
+
+
+def detalhar(arquivo: Path):
+    """Pagamentos x ajustes: (qtd_pag, bruto, taxa, liquido_pag, qtd_aj, valor_aj)."""
+    qp, br, tx, lq, qa, va = 0, Decimal("0"), Decimal("0"), Decimal("0"), 0, Decimal("0")
+    for l in arquivo.read_text(encoding="utf-8", errors="replace").splitlines():
+        p = l.split("|")
+        if len(p) < 15:
+            continue
+        num = lambda x: Decimal(x) if x.strip() else Decimal("0")
+        try:
+            if p[1] == "A":
+                qa += 1
+                va += num(p[12])
+            else:
+                qp += 1
+                br += num(p[11]); lq += num(p[12]); tx += num(p[13])
+        except Exception:
+            pass
+    return qp, br, tx, lq, qa, va
 
 
 def baixar_dia(page, dia: dt.date, destino: Path, pasta_log, PwTimeout, por_vendas: bool) -> bool:
@@ -87,7 +117,7 @@ def relatorio(pasta: Path, dias, resumo, por_vendas):
     criterio = "Período de Vendas" if por_vendas else "Período de Pagamento"
     linhas = [f"Boa Vista (View) - Pagamento E Ajustes (todas as operadoras)",
               f"{criterio}: {ini:%d/%m/%Y} a {fim:%d/%m/%Y}   Gerado em {dt.datetime.now():%d/%m/%Y %H:%M}", "",
-              f"{'Dia':<11}{'Linhas':>7} {'Valor (col. 12)':>17}  Situação / arquivo", "-" * 90]
+              f"{'Dia':<11}{'Linhas':>7} {'Líquido':>17}  Situação / arquivo", "-" * 90]
     tot_l, tot_v, sem, erros = 0, Decimal("0"), [], 0
     for dia, sit, qtd, valor, arq in resumo:
         if sit in ("baixado", "existia"):
@@ -95,6 +125,9 @@ def relatorio(pasta: Path, dias, resumo, por_vendas):
             tot_v += valor
             txt = "baixado" if sit == "baixado" else "já existia (não baixou de novo)"
             linhas.append(f"{dia:%d/%m/%Y} {qtd:>7} {brl(valor):>17}  {txt}: {arq}")
+            qp, br, tx, lq, qa, va = detalhar(pasta / arq)
+            linhas.append(f"{'':<11}pagamentos {qp}: bruto {brl(br)} - taxa {brl(tx)} = líquido {brl(lq)}"
+                          f" | ajustes {qa}: {brl(va)}")
         else:
             if sit == "sem":
                 sem.append(f"{dia:%d/%m/%Y}")
