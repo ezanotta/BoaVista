@@ -14,7 +14,7 @@ e gera **um TXT por Op. de Cartões**, para cada dia de vendas. No fim sempre fa
 
 Arquivos: `arquivos\SEMPOS_<OPERADORA>_<DDMMAAAA>.TXT` (ou a pasta de `--pasta`).
 Log e prints de erro: `arquivos\log\`.
-Operadora sem movimento no dia: o View não mostra "Gerar TXT", nada é salvo e o resumo diz "sem movimento".
+Operadora sem transações no dia: o View não mostra "Gerar TXT" e nada é salvo. No fim o robô grava o relatório final `relatorio_sem_pos_<DDMMAAAA>.txt` na pasta dos arquivos, com linhas e valor bruto por operadora e a lista das operadoras sem transações.
 
 ## Instalação
 Mesma do projeto POS (`pip install playwright` e `python -m playwright install chromium`).

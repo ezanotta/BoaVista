@@ -11,7 +11,8 @@ Filtros usados: Tipo de Arquivo = Transações Sem POS (value 20)
 Um login só por execução e logout no fim, mesmo se der erro.
 
 Arquivos salvos em  <pasta>\\SEMPOS_<OPERADORA>_<DDMMAAAA>.TXT
-Operadora/dia sem movimento: o View não mostra "Gerar TXT"; nada é salvo e o log avisa.
+Operadora/dia sem transações: o View não mostra "Gerar TXT"; nada é salvo e isso aparece
+no relatório final  <pasta>\\relatorio_sem_pos_<DDMMAAAA>.txt  (linhas e valor bruto por operadora).
 
 .env (mesmo do projeto POS): VIEW_USUARIO / VIEW_SENHA. Opcional VIEW_VISIVEL=1 mostra o navegador.
 
@@ -29,6 +30,7 @@ import datetime as dt
 import os
 import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
@@ -74,6 +76,58 @@ def log(msg):
 def nome_arquivo(op: str, dia: dt.date) -> str:
     op_limpa = re.sub(r"[^A-Z0-9]+", "", op.upper()) or "OP"
     return f"SEMPOS_{op_limpa}_{dia:%d%m%Y}.TXT"
+
+
+def contar(arquivo: Path):
+    """Linhas e soma do valor bruto (coluna 12 do TXT, ponto decimal)."""
+    linhas, total = 0, Decimal("0")
+    for l in arquivo.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not l.strip():
+            continue
+        linhas += 1
+        partes = l.split("|")
+        try:
+            total += Decimal(partes[11])
+        except Exception:
+            pass
+    return linhas, total
+
+
+def brl(v):
+    return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+SITUACAO = {"baixado": "baixado", "existia": "já existia (não baixou de novo)",
+            "sem": "SEM TRANSAÇÕES no dia (View não encontrou)", "erro": "ERRO (veja o log)"}
+
+
+def relatorio_final(pasta: Path, dias, resumo):
+    """Grava e devolve o relatório final: uma linha por dia/operadora, inclusive as sem transações."""
+    ini, fim = dias[0], dias[-1]
+    cab = (f"Boa Vista (View) - Transações Sem POS por operadora\n"
+           f"Período de vendas: {ini:%d/%m/%Y} a {fim:%d/%m/%Y}   Gerado em {dt.datetime.now():%d/%m/%Y %H:%M}\n")
+    linhas = [cab, f"{'Dia':<11} {'Operadora':<14} {'Linhas':>7} {'Valor bruto':>17}  Situação / arquivo",
+              "-" * 100]
+    tot_l, tot_v, sem, erros = 0, Decimal("0"), [], 0
+    for dia, op, sit, qtd, valor, arq in resumo:
+        if sit in ("baixado", "existia"):
+            tot_l += qtd
+            tot_v += valor
+            linhas.append(f"{dia:%d/%m/%Y} {op:<14} {qtd:>7} {brl(valor):>17}  {SITUACAO[sit]}: {arq}")
+        else:
+            if sit == "sem":
+                sem.append(f"{dia:%d/%m/%Y} {op}")
+            else:
+                erros += 1
+            linhas.append(f"{dia:%d/%m/%Y} {op:<14} {'-':>7} {'-':>17}  {SITUACAO[sit]}")
+    linhas += ["-" * 100, f"{'TOTAL':<25} {tot_l:>7} {brl(tot_v):>17}", ""]
+    linhas.append("Operadoras sem transações: " + (", ".join(sem) if sem else "nenhuma"))
+    linhas.append(f"Erros: {erros}")
+    texto = "\n".join(linhas) + "\n"
+    nome = (f"relatorio_sem_pos_{ini:%d%m%Y}.txt" if ini == fim
+            else f"relatorio_sem_pos_{ini:%d%m%Y}_a_{fim:%d%m%Y}.txt")
+    (pasta / nome).write_text(texto, encoding="utf-8")
+    return texto, pasta / nome
 
 
 def data_br(s: str) -> dt.date:
@@ -206,22 +260,22 @@ def executar(cfg, dias, ops_pedidas, pasta: Path, refazer: bool, so_listar: bool
                     destino = pasta / nome_arquivo(op, dia)
                     if destino.exists() and not refazer:
                         log(f"{dia:%d/%m/%Y} {op}: já existe {destino.name} (use --refazer)")
-                        resumo.append((dia, op, "já existia"))
+                        qtd, valor = contar(destino)
+                        resumo.append((dia, op, "existia", qtd, valor, destino.name))
                         continue
                     try:
                         if baixar_uma(page, op, dia, destino, pasta_log, PwTimeout):
-                            linhas = sum(1 for l in destino.read_text(encoding="utf-8", errors="replace")
-                                         .splitlines() if l.strip())
-                            log(f"{dia:%d/%m/%Y} {op}: baixado {destino.name} ({linhas} linhas)")
-                            resumo.append((dia, op, f"baixado ({linhas} linhas)"))
+                            qtd, valor = contar(destino)
+                            log(f"{dia:%d/%m/%Y} {op}: baixado {destino.name} ({qtd} linhas, {brl(valor)})")
+                            resumo.append((dia, op, "baixado", qtd, valor, destino.name))
                         else:
-                            log(f"{dia:%d/%m/%Y} {op}: sem movimento (View não mostrou 'Gerar TXT')")
-                            resumo.append((dia, op, "sem movimento"))
+                            log(f"{dia:%d/%m/%Y} {op}: sem transações (View não encontrou, não mostrou 'Gerar TXT')")
+                            resumo.append((dia, op, "sem", 0, Decimal("0"), ""))
                     except Exception as e:
                         erros += 1
                         foto(page, pasta_log, f"erro_{re.sub(r'[^A-Z0-9]', '', op.upper())}_{dia:%d%m%Y}")
                         log(f"{dia:%d/%m/%Y} {op}: ERRO {str(e).splitlines()[0]}")
-                        resumo.append((dia, op, "ERRO"))
+                        resumo.append((dia, op, "erro", 0, Decimal("0"), ""))
         finally:
             if logado:
                 try:
@@ -232,9 +286,10 @@ def executar(cfg, dias, ops_pedidas, pasta: Path, refazer: bool, so_listar: bool
                     log(f"View: ATENÇÃO, logout não confirmado: {str(e).splitlines()[0]}")
             nav.close()
             if resumo:
-                log("Resumo:")
-                for dia, op, sit in resumo:
-                    log(f"   {dia:%d/%m/%Y}  {op:<14} {sit}")
+                texto, arq = relatorio_final(pasta, dias, resumo)
+                for l in texto.splitlines():
+                    log(l)
+                log(f"Relatório final: {arq}")
             (pasta_log / f"baixar_sem_pos_{dt.datetime.now():%Y%m%d_%H%M%S}.log").write_text(
                 "\n".join(LOG) + "\n", encoding="utf-8")
     return 1 if erros else 0
