@@ -1,0 +1,32 @@
+# Boa Vista (View) – Transações Sem POS por operadora
+
+Novo robô, baseado no `boavista_diario.py` (POS). Ele entra no View, abre
+**Recebíveis > Arquivo de Baixa Consinco**, escolhe **Tipo de Arquivo = Transações Sem POS**
+e gera **um TXT por Op. de Cartões**, para cada dia de vendas. No fim sempre faz logout.
+
+| Filtro | Valor |
+|---|---|
+| Tipo de Arquivo | Transações Sem POS (value 20) |
+| Op. de Cartões | uma por vez, lidas da tela (16/12/2026: GETNET, SODEXO, VEROCHEQUE, VRBENEFICIOS) |
+| Período de Pagamento | vazio |
+| Período de Vendas | o dia (de = até) |
+| Demais | padrão |
+
+Arquivos: `arquivos\SEMPOS_<OPERADORA>_<DDMMAAAA>.TXT` (ou a pasta de `--pasta`).
+Log e prints de erro: `arquivos\log\`.
+Operadora sem movimento no dia: o View não mostra "Gerar TXT", nada é salvo e o resumo diz "sem movimento".
+
+## Instalação
+Mesma do projeto POS (`pip install playwright` e `python -m playwright install chromium`).
+O `.env` precisa de `VIEW_USUARIO` e `VIEW_SENHA`; se não houver `.env` nesta pasta, usa o da pasta de cima.
+
+## Uso
+```
+executar_sem_pos.bat                                  (ontem, todas as operadoras)
+executar_sem_pos.bat --data 15/12/2026
+executar_sem_pos.bat --data 01/12/2026 --ate 15/12/2026
+executar_sem_pos.bat --data 15/12/2026 --op GETNET
+executar_sem_pos.bat --listar-op                      (só mostra as operadoras)
+executar_sem_pos.bat --refazer                        (baixa de novo o que já existe)
+```
+Esta etapa só baixa os arquivos. A importação no Consinco fica para depois.
