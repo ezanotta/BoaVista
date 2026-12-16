@@ -101,6 +101,27 @@ SITUACAO = {"baixado": "baixado", "existia": "já existia (não baixou de novo)"
             "sem": "SEM TRANSAÇÕES no dia (View não encontrou)", "erro": "ERRO (veja o log)"}
 
 
+# código da operadora (coluna 5 do TXT) -> nome no View (conferido em 16/12/2026)
+OPERADORAS = {"00009": "GETNET", "00019": "SODEXO", "00065": "VEROCHEQUE", "00020": "VRBENEFICIOS"}
+
+
+def por_operadora(arquivo: Path):
+    """{nome: (linhas, valor bruto)} a partir da coluna 5 (código da operadora)."""
+    res = {}
+    for l in arquivo.read_text(encoding="utf-8", errors="replace").splitlines():
+        p = l.split("|")
+        if len(p) < 12:
+            continue
+        nome = OPERADORAS.get(p[4], f"cód {p[4]}")
+        q, v = res.get(nome, (0, Decimal("0")))
+        try:
+            v += Decimal(p[11])
+        except Exception:
+            pass
+        res[nome] = (q + 1, v)
+    return res
+
+
 def relatorio_final(pasta: Path, dias, resumo):
     """Grava e devolve o relatório final: uma linha por dia/operadora, inclusive as sem transações."""
     ini, fim = dias[0], dias[-1]
@@ -114,6 +135,15 @@ def relatorio_final(pasta: Path, dias, resumo):
             tot_l += qtd
             tot_v += valor
             linhas.append(f"{dia:%d/%m/%Y} {op:<14} {qtd:>7} {brl(valor):>17}  {SITUACAO[sit]}: {arq}")
+            if op.upper() == "TODAS":
+                det = por_operadora(pasta / arq)
+                for nome in sorted(det):
+                    q, v = det[nome]
+                    linhas.append(f"{'':<11}  - {nome:<12} {q:>7} {brl(v):>17}")
+                for nome in OPERADORAS.values():
+                    if nome not in det:
+                        sem.append(f"{dia:%d/%m/%Y} {nome}")
+                        linhas.append(f"{'':<11}  - {nome:<12} {'-':>7} {'-':>17}  SEM TRANSAÇÕES no arquivo")
         else:
             if sit == "sem":
                 sem.append(f"{dia:%d/%m/%Y} {op}")
