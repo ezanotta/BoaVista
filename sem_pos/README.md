@@ -71,6 +71,7 @@ desligado é recuperado no dia seguinte. Para baixar de novo um dia: `executar_v
 ## Consultas e vínculo SODEXO
 
 - `sql_consultas/S1..S11`: consultas **só leitura** usadas para mapear a importação CAP00064 e o caso SODEXO.
+- `relatorio_sodexo_ajustados.py`: só leitura; PDF (com senha) + CSV de todas as SODEXO ajustadas (BV_BKP_SODEXO_VINC + situação atual). `--lote SDX_...` filtra; `--sem-senha` só uso interno.
 - `sql_vinculo_sodexo/`: V0 (backup), V1 (vincula + Salvar, **grava, só com autorização**), V2 (confere), V9 (desfaz linhas em P).
 - Documentação: `../docs/Documentacao_SemPOS_Pagamentos_SODEXO.pdf`.
 
