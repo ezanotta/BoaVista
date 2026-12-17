@@ -7,10 +7,9 @@ rejeita. O NSU do View = FI_TITULONSU.CODAUTORIZACAO do título. O vínculo repe
 
 Regra (só vincula quando não há dúvida):
   linha R, TIPOREGISTRO C, rede 00019, do arquivo informado;
-  títulos da mesma loja, em aberto (ABERTOQUITADO A, SITUACAO != C), não conciliados, com
-  CODAUTORIZACAO = NSU; vincula quando UM ÚNICO deles tem a mesma data de venda e valor (até 0,05).
-  (17/12: a Sodexo repete o nº de autorização em dias diferentes; o título de outro dia não conta.)
-Fica de fora (continua R, aparece no relatório): 2+ títulos com mesma data e valor (ambígua), nenhum título em aberto
+  UM único título da mesma loja, em aberto (ABERTOQUITADO A, SITUACAO != C), não conciliado,
+  com CODAUTORIZACAO = NSU, mesma data de venda e valor com diferença de até 0,05.
+Fica de fora (continua R, aparece no relatório): 2+ títulos possíveis (ambígua), nenhum título em aberto
 (ex.: já quitado à mão pela tesouraria) ou 1 título com data/valor diferentes.
 
 Backup: BV_BKP_SODEXO_VINC (criada se não existir), lote SDX_AAAAMMDD_HHMMSS.
@@ -54,17 +53,14 @@ def classificar(conn, arquivo):
         c2.execute(SQL_CAND, nsu=nsu, loja=loja)
         cand = c2.fetchall()
         v = {"seq": seq, "loja": loja, "nsu": nsu, "dia": dia, "valor": Decimal(str(vlr or 0)), "cand": len(cand)}
-        bate = [c for c in cand if c[2] == dia and abs(Decimal(str(c[3] or 0)) - v["valor"]) <= TOLERANCIA]
         if not cand:
             v["acao"] = "SEM_TITULO"
-        elif len(bate) == 1:
-            # um único título com a mesma data e valor; os outros com a mesma autorização são de outros dias
-            # (número de autorização repetido pela Sodexo) -> desempate seguro
-            v.update(acao="VINCULAR", seqtitulonsu=bate[0][0], seqtitulo=bate[0][1], desempate=len(cand) > 1)
-        elif len(bate) > 1 or len(cand) > 1:
+        elif len(cand) > 1:
             v["acao"] = "AMBIGUA"
         else:
-            v.update(acao="DIVERGE", seqtitulonsu=cand[0][0], seqtitulo=cand[0][1])
+            sn, st, dn, vn = cand[0]
+            ok = dn == dia and abs(Decimal(str(vn or 0)) - v["valor"]) <= TOLERANCIA
+            v.update(acao="VINCULAR" if ok else "DIVERGE", seqtitulonsu=sn, seqtitulo=st)
         vendas.append(v)
     return vendas
 
