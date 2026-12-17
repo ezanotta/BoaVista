@@ -34,6 +34,24 @@ SQL = """SELECT L.STATUS, L.NROEMPRESA, L.REDE, L.BANDEIRA, L.NSU, L.DTAMOVIMENT
           ORDER BY L.NROEMPRESA, L.STATUS, L.DTAMOVIMENTO, L.NSU"""
 
 
+ORIGEM = {"SEM_POS": "Portal View (Boa Vista) > Recebíveis > Arquivo de Baixa Consinco · "
+                      "Tipo: Transações Sem POS · Op. de Cartões: TODAS · por data de VENDA",
+          "PAG_AJU": "Portal View (Boa Vista) > Recebíveis > Arquivo de Baixa Consinco · "
+                      "Tipo: Pagamento E Ajustes · Op. de Cartões: TODAS · por data de PAGAMENTO"}
+
+
+def info_arquivo(cur, arquivo):
+    """Quando e por quem o arquivo foi importado no Consinco (FI_BAIXACARTAOARQUIVO)."""
+    try:
+        cur.execute("""SELECT MIN(A.DTAHORAIMPORTACAO), MIN(A.DTAIMPORTACAO), MAX(A.USUIMPORTACAO), MAX(A.LAYOUT)
+                         FROM FI_BAIXACARTAOARQUIVO A WHERE A.ARQUIVO = :a""", a=arquivo)
+        r = cur.fetchone() or (None, None, None, None)
+    except Exception as e:      # não impede o PDF
+        print(f"Aviso: data de importação de {arquivo} não lida ({type(e).__name__})", flush=True)
+        return {}
+    return {"importado_em": r[0] or r[1], "usuario": r[2], "layout": r[3]}
+
+
 def ler_linhas(cur, arquivo):
     cur.execute(SQL, a=arquivo)
     return [dict(zip(("status", "loja", "rede", "bandeira", "nsu", "dtamov", "dtapag", "total", "pago", "taxa",
@@ -57,7 +75,7 @@ def _op(rede):
     return OPERADORAS.get(r.zfill(5), r or "?")
 
 
-def gerar(arquivos, texto_execucao="", empresa="Estancia Supermercados", elaborado="EZ_Bot - EZConnectIT",
+def gerar(arquivos, texto_execucao="", empresa="Estancia Supermercados Ltda", elaborado="EZ_Bot - EZConnectIT",
           todas_linhas=False) -> bytes:
     """arquivos: [{dia, tipo, arquivo, situacao, rows}] -> bytes do PDF (sem senha)."""
     st = getSampleStyleSheet()
@@ -66,8 +84,13 @@ def gerar(arquivos, texto_execucao="", empresa="Estancia Supermercados", elabora
                     ParagraphStyle("t", parent=st["Title"], fontSize=14, alignment=0, spaceAfter=2))]
     dias = sorted({a["dia"] for a in arquivos})
     per = f"{dias[0]:%d/%m/%Y} a {dias[-1]:%d/%m/%Y}" if dias else "-"
-    el.append(Paragraph(f"Período: <b>{per}</b> &nbsp;·&nbsp; Gerado em {dt.datetime.now():%d/%m/%Y %H:%M} "
-                        f"&nbsp;·&nbsp; Elaborado por: {esc(elaborado)}", P))
+    import notificar
+    ident = [["Empresa", "Elaborado por", "Servidor que executou", "Data do relatório", "Período dos arquivos",
+              "Destino"],
+             [Paragraph(esc(empresa), NOTA), Paragraph(esc(elaborado), NOTA), notificar.nome_servidor(),
+              f"{dt.datetime.now():%d/%m/%Y %H:%M}", per,
+              Paragraph("Consinco · tela CAP00064 (Baixa/Conciliação de Títulos de Cartão, layout PADRÃO)", NOTA)]]
+    el.append(_tab(ident, [50*mm, 40*mm, 34*mm, 27*mm, 36*mm, 90*mm], align_from=9, fonte=8))
     el.append(Spacer(1, 4))
     n = 0
     if texto_execucao:
@@ -80,6 +103,22 @@ def gerar(arquivos, texto_execucao="", empresa="Estancia Supermercados", elabora
             el.append(Paragraph(esc(linha).replace(" ", "&nbsp;") or "&nbsp;", PRE))
 
     todas = [(a, r) for a in arquivos for r in a["rows"]]
+    # ---- arquivos: data, origem e importação
+    n += 1
+    el.append(Paragraph(f"{n}. Arquivos importados: data e origem", H))
+    rows = [["Data arquivo", "Tipo", "Arquivo", "Importado no C5 em", "Por", "Origem (de onde veio)"]]
+    for a in sorted(arquivos, key=lambda x: (x["dia"], x["tipo"])):
+        i = a.get("info") or {}
+        imp = i.get("importado_em")
+        origem = ORIGEM.get(a["tipo"], "Portal View (Boa Vista)")
+        if a.get("caminho"):
+            origem += f" · arquivo salvo em {a['caminho']}"
+        rows.append([f"{a['dia']:%d/%m/%Y}", TIPO_NOME.get(a["tipo"], a["tipo"]), a["arquivo"],
+                     f"{imp:%d/%m/%Y %H:%M}" if imp else "-", i.get("usuario") or "-",
+                     Paragraph(esc(origem), NOTA)])
+    el.append(_tab(rows, [22*mm, 18*mm, 50*mm, 34*mm, 22*mm, 131*mm], align_from=9, fonte=7.5))
+    el.append(Paragraph("Data do arquivo = dia das vendas (Sem POS) ou dos pagamentos (Pagamento E Ajustes) "
+                        "filtrado no View.", NOTA))
     # ---- resumo por arquivo
     n += 1
     el.append(Paragraph(f"{n}. Resumo por arquivo", H))

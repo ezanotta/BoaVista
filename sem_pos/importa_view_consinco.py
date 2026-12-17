@@ -217,7 +217,7 @@ def main():
     rel_dir.mkdir(parents=True, exist_ok=True)
     linhas_rel = []
     resumo = []          # (dia, tipo, situação, totais por status)
-    arquivos_pdf = []    # (dia, tipo, nome do arquivo, situação) para o PDF completo
+    arquivos_pdf = []    # (dia, tipo, caminho do arquivo, situação) para o PDF completo
 
     def out(msg):
         linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}"
@@ -250,14 +250,14 @@ def main():
                         tot = relatorio_arquivo(cur, arq.name, out)
                     resumo.append((dia, tipo, "já estava no Consinco", tot))
                     if tot:
-                        arquivos_pdf.append((dia, tipo, arq.name, "já estava no Consinco"))
+                        arquivos_pdf.append((dia, tipo, arq, "já estava no Consinco"))
                     continue
                 try:
                     r = importar(conn, tipo, arq, a.executar, out)
                     tot = relatorio_arquivo(conn.cursor(), arq.name, out) if r == "importado" else {}
                     resumo.append((dia, tipo, "importado" if r == "importado" else "simulado (nada gravado)", tot))
                     if r == "importado":
-                        arquivos_pdf.append((dia, tipo, arq.name, "importado nesta execução"))
+                        arquivos_pdf.append((dia, tipo, arq, "importado nesta execução"))
                 except Exception as e:
                     erros += 1
                     conn.rollback()
@@ -270,8 +270,10 @@ def main():
         if not a.sem_aviso:
             try:     # lê o detalhe ANTES de fechar a conexão (o PDF é montado no envio)
                 cur = conn.cursor()
-                det = [{"dia": d, "tipo": t, "arquivo": n, "situacao": s, "rows": relatorio_view_pdf.ler_linhas(cur, n)}
-                       for d, t, n, s in arquivos_pdf]
+                det = [{"dia": d, "tipo": t, "arquivo": c.name, "caminho": str(c), "situacao": s,
+                        "info": relatorio_view_pdf.info_arquivo(cur, c.name),
+                        "rows": relatorio_view_pdf.ler_linhas(cur, c.name)}
+                       for d, t, c, s in arquivos_pdf]
             except Exception as e:
                 det = []
                 out(f"Aviso: detalhe para o PDF não lido ({type(e).__name__}: {str(e)[:150]})")
@@ -285,7 +287,7 @@ def main():
             aviso_view.enviar(cfg, texto, "\n".join(linhas_rel), rel_dir, "importacao_consinco",
                               gerar_pdf=lambda: relatorio_view_pdf.gerar(
                                   det, texto_execucao=texto,
-                                  empresa=cfg.get("PDF_EMPRESA") or "Estancia Supermercados",
+                                  empresa=cfg.get("PDF_EMPRESA") or "Estancia Supermercados Ltda",
                                   elaborado=cfg.get("PDF_ELABORADO_POR") or "EZ_Bot - EZConnectIT",
                                   todas_linhas=a.pdf_todas_linhas))
     sys.exit(1 if erros else 0)

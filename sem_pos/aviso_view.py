@@ -93,7 +93,7 @@ def pdf_texto(titulo: str, texto: str, destino: Path, senha: str, cfg: dict) -> 
     from reportlab.platypus import Paragraph, Preformatted, SimpleDocTemplate, Spacer
     import relatorio_pdf
 
-    empresa = cfg.get("PDF_EMPRESA") or "Estancia Supermercados"
+    empresa = cfg.get("PDF_EMPRESA") or "Estancia Supermercados Ltda"
     elaborado = cfg.get("PDF_ELABORADO_POR") or "EZ_Bot - EZConnectIT"
 
     def rodape(c, d):
@@ -106,7 +106,12 @@ def pdf_texto(titulo: str, texto: str, destino: Path, senha: str, cfg: dict) -> 
                             topMargin=9*mm, bottomMargin=11*mm, title=titulo, author="BoaVista")
     t = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=13, textColor=colors.HexColor("#1f4e79"))
     mono = ParagraphStyle("m", fontName="Courier", fontSize=7.2, leading=8.6)
-    doc.build([Paragraph(titulo, t), Spacer(1, 4*mm), Preformatted(texto, mono)],
+    cab = ParagraphStyle("c", fontName="Helvetica", fontSize=8.5, leading=11)
+    ident = (f"<b>Empresa:</b> {empresa} &nbsp;·&nbsp; <b>Elaborado por:</b> {elaborado} &nbsp;·&nbsp; "
+             f"<b>Servidor:</b> {notificar.nome_servidor()} &nbsp;·&nbsp; <b>Data:</b> {dt.datetime.now():%d/%m/%Y %H:%M}<br/><b>Origem:</b> Portal View (Boa Vista) &gt; "
+             "Recebíveis &gt; Arquivo de Baixa Consinco (Transações Sem POS e Pagamento E Ajustes, Op. TODAS)")
+    doc.build([Paragraph(titulo, t), Spacer(1, 2*mm), Paragraph(ident, cab), Spacer(1, 4*mm),
+               Preformatted(texto, mono)],
               onFirstPage=rodape, onLaterPages=rodape)
     return salvar_pdf(buf.getvalue(), destino, senha)
 
