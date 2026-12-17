@@ -334,6 +334,11 @@ def main():
                 t = TIPOS[tipo]
                 arq = caminho_arquivo(base, tipo, dia)
                 out(f"{dia:%d/%m/%Y} {tipo}:")
+                motivo_nu = pa.dia_sem_pagamento(dia, cfg) if tipo == "PAG_AJU" else None
+                if not arq and motivo_nu:
+                    out(f"   sem pagamento ({motivo_nu}): não há arquivo neste dia")
+                    resumo.append((dia, tipo, f"sem pagamento ({motivo_nu})", {}))
+                    continue
                 if not arq:
                     out(f"   sem arquivo em {base / t['pasta']} (View sem resultado ou não baixado) - pulado")
                     resumo.append((dia, tipo, "sem arquivo (pulado)", {}))

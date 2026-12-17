@@ -75,6 +75,47 @@ def detalhar(arquivo: Path):
 INDICE = "_arquivos_por_dia.csv"
 
 
+def _pascoa(ano: int) -> dt.date:
+    a, b, c = ano % 19, ano // 100, ano % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    return dt.date(ano, mes, (h + l - 7 * m + 114) % 31 + 1)
+
+
+def feriados_nacionais(ano: int) -> dict:
+    """Feriados nacionais (Lei 662/1949, 6.802/1980, 14.759/2023) + Sexta-feira Santa."""
+    f = {dt.date(ano, 1, 1): "Confraternização Universal", dt.date(ano, 4, 21): "Tiradentes",
+         dt.date(ano, 5, 1): "Dia do Trabalho", dt.date(ano, 9, 7): "Independência",
+         dt.date(ano, 10, 12): "N. Sra. Aparecida", dt.date(ano, 11, 2): "Finados",
+         dt.date(ano, 11, 15): "Proclamação da República", dt.date(ano, 12, 25): "Natal",
+         _pascoa(ano) - dt.timedelta(days=2): "Sexta-feira Santa"}
+    if ano >= 2024:
+        f[dt.date(ano, 11, 20)] = "Consciência Negra"
+    return f
+
+
+def dia_sem_pagamento(dia: dt.date, cfg: dict = None):
+    """Motivo pelo qual NÃO existe arquivo de pagamento no dia (sábado, domingo, feriado nacional), ou None.
+    Datas extras (ex. Carnaval, se for o caso): BV_DIAS_SEM_PAGAMENTO=DD/MM/AAAA,DD/MM/AAAA no .env."""
+    if dia.weekday() == 5:
+        return "sábado"
+    if dia.weekday() == 6:
+        return "domingo"
+    nome = feriados_nacionais(dia.year).get(dia)
+    if nome:
+        return f"feriado nacional ({nome})"
+    extras = (cfg or {}).get("BV_DIAS_SEM_PAGAMENTO") or ""
+    if f"{dia:%d/%m/%Y}" in [x.strip() for x in extras.replace(";", ",").split(",")]:
+        return "dia sem pagamento (BV_DIAS_SEM_PAGAMENTO)"
+    return None
+
+
 def ler_indice(pasta: Path) -> dict:
     arq = pasta / INDICE
     if not arq.exists():
@@ -172,6 +213,9 @@ def relatorio(pasta: Path, dias, resumo, por_vendas):
             qp, br, tx, lq, qa, va = detalhar(pasta / arq)
             linhas.append(f"{'':<11}pagamentos {qp}: bruto {brl(br)} - taxa {brl(tx)} = líquido {brl(lq)}"
                           f" | ajustes {qa}: {brl(va)}")
+        elif sit.startswith("naoutil"):
+            linhas.append(f"{dia:%d/%m/%Y} {'-':>7} {'-':>17}  sem pagamento: {sit.split(':', 1)[-1]} "
+                          "(não consultado no View)")
         else:
             if sit == "sem":
                 sem.append(f"{dia:%d/%m/%Y}")
@@ -180,7 +224,8 @@ def relatorio(pasta: Path, dias, resumo, por_vendas):
             txt = "SEM ARQUIVO no dia (View não encontrou)" if sit == "sem" else "ERRO (veja o log)"
             linhas.append(f"{dia:%d/%m/%Y} {'-':>7} {'-':>17}  {txt}")
     linhas += ["-" * 90, f"{'TOTAL':<10} {tot_l:>7} {brl(tot_v):>17}", "",
-               "Dias sem arquivo: " + (", ".join(sem) if sem else "nenhum"), f"Erros: {erros}"]
+               "Dias úteis sem arquivo: " + (", ".join(sem) if sem else "nenhum"), f"Erros: {erros}",
+               "Sábados, domingos e feriados nacionais não têm arquivo de pagamento e não são consultados."]
     texto = "\n".join(linhas) + "\n"
     nome = (f"relatorio_pagamentos_ajustes_{ini:%d%m%Y}.txt" if ini == fim
             else f"relatorio_pagamentos_ajustes_{ini:%d%m%Y}_a_{fim:%d%m%Y}.txt")
@@ -213,6 +258,11 @@ def executar(cfg, dias, pasta: Path, refazer: bool, por_vendas: bool) -> int:
             logado = True
             log("View: login ok")
             for dia in dias:
+                motivo = None if por_vendas else dia_sem_pagamento(dia, cfg)
+                if motivo:
+                    log(f"{dia:%d/%m/%Y}: sem pagamento ({motivo}) - não consultado")
+                    resumo.append((dia, f"naoutil:{motivo}", 0, Decimal("0"), ""))
+                    continue
                 destino = pasta / f"dia_{dia:%d%m%Y}.TXT"      # só a pasta conta: o nome é o original do View
                 existente = arquivo_do_dia(pasta, dia)
                 if existente and not refazer:

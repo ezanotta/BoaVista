@@ -50,6 +50,7 @@ def achar_env(arg):
 def montar_aviso(dias, res_sp, res_pa, erro_geral=None):
     """Mensagem curta, com valores (Discord/Telegram); o e-mail recebe a mesma sem os R$."""
     falhas = [r for r in res_sp if r[2] == "erro"] + [r for r in res_pa if r[1] == "erro"]
+    sit_pa = lambda s_: f"sem pagamento ({s_.split(':', 1)[1]})" if s_.startswith("naoutil") else sit[s_]  # noqa: E731
     if erro_geral or falhas:
         titulo = "❌ BoaVista Sem POS/Pagamentos: FALHA no download"
     elif not any(r[2] == "baixado" for r in res_sp) and not any(r[1] == "baixado" for r in res_pa):
@@ -68,7 +69,7 @@ def montar_aviso(dias, res_sp, res_pa, erro_geral=None):
         for d, s, q, v, _a in res_pa:
             if d == dia:
                 L.append(f"  Pagamentos : {sit[s]:<22} {q:>6} linhas  {sp.brl(v):>16} líq." if s in ("baixado", "existia")
-                         else f"  Pagamentos : {sit[s]}")
+                         else f"  Pagamentos : {sit_pa(s)}")
     if erro_geral:
         L += ["", f"Parou em: {erro_geral[:300]}", "Os dias faltantes serão tentados na próxima execução."]
     elif falhas:
@@ -129,7 +130,11 @@ def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa
                         log(f"{dia:%d/%m/%Y} Sem POS: ERRO {str(e).splitlines()[0]}")
                         res_sp.append((dia, "TODAS", "erro", 0, Decimal("0"), ""))
                 # ---------- 2. Pagamento E Ajustes (pagamentos do dia), todas as operadoras
-                if fazer_pa:
+                motivo = pa.dia_sem_pagamento(dia, cfg) if fazer_pa else None
+                if motivo:
+                    log(f"{dia:%d/%m/%Y} Pagamentos: sem pagamento ({motivo}) - não consultado")
+                    res_pa.append((dia, f"naoutil:{motivo}", 0, Decimal("0"), ""))
+                elif fazer_pa:
                     destino = pasta_pa / f"dia_{dia:%d%m%Y}.TXT"   # só a pasta conta: nome = original do View
                     existente = pa.arquivo_do_dia(pasta_pa, dia)
                     try:
