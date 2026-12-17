@@ -87,5 +87,5 @@ O PDF **nunca sai sem senha**: com `EMAIL_PDF_SENHA` vazia, nenhum canal recebe 
 
 - `baixar_view_completo.py` avisa ao fim de cada download (por dia: Sem POS e Pagamentos, linhas e valores). O PDF traz os relatórios das pastas.
 - `importa_view_consinco.py` avisa ao fim de cada importação. O PDF (`relatorio_view_pdf.py`) traz o resumo por arquivo, as tabelas loja × situação e operadora × situação, os motivos de rejeição e **todas as linhas rejeitadas**. Com `--pdf-todas-linhas`, traz todas as linhas.
-- `--sem-aviso` desliga os avisos. `baixar_view_completo.py --testar-aviso` manda só uma mensagem de teste com PDF.
+- `--sem-aviso` desliga os avisos. `baixar_view_completo.py --testar-aviso` manda uma mensagem de teste curta. Para testar o PDF COMPLETO sem importar nada: `importa_view_consinco.py --data 28/11/2026 --testar-aviso --so-sem-pos` (só leitura; usa arquivos que já estão no Consinco).
 - Precisa de `notificar.py` e `relatorio_pdf.py` em `D:\Scripts\BoaVista` (já existem na rotina POS) e de reportlab, pypdf e cryptography na `.venv`.

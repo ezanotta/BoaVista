@@ -84,6 +84,12 @@ def salvar_pdf(pdf_bytes: bytes, destino: Path, senha: str) -> Path:
     return destino
 
 
+def sem_emoji(t: str) -> str:
+    for e, r in (("✅", "[OK]"), ("❌", "[FALHA]"), ("⚠️", "[ATENÇÃO]"), ("⚠", "[ATENÇÃO]"), ("🔔", "[TESTE]")):
+        t = t.replace(e, r)
+    return "".join(ch for ch in t if ord(ch) < 0x2000)
+
+
 def pdf_texto(titulo: str, texto: str, destino: Path, senha: str, cfg: dict) -> Path:
     """PDF simples (texto monoespaçado, paisagem) com o relatório completo, protegido por senha (AES-256)."""
     from reportlab.lib import colors
@@ -110,6 +116,7 @@ def pdf_texto(titulo: str, texto: str, destino: Path, senha: str, cfg: dict) -> 
     ident = (f"<b>Empresa:</b> {empresa} &nbsp;·&nbsp; <b>Elaborado por:</b> {elaborado} &nbsp;·&nbsp; "
              f"<b>Servidor:</b> {notificar.nome_servidor()} &nbsp;·&nbsp; <b>Data:</b> {dt.datetime.now():%d/%m/%Y %H:%M}<br/><b>Origem:</b> Portal View (Boa Vista) &gt; "
              "Recebíveis &gt; Arquivo de Baixa Consinco (Transações Sem POS e Pagamento E Ajustes, Op. TODAS)")
+    titulo, texto = sem_emoji(titulo), sem_emoji(texto)
     doc.build([Paragraph(titulo, t), Spacer(1, 2*mm), Paragraph(ident, cab), Spacer(1, 4*mm),
                Preformatted(texto, mono)],
               onFirstPage=rodape, onLaterPages=rodape)

@@ -25,6 +25,9 @@ Uso (pasta sem_pos; .env com ORACLE_*):
   python importa_view_consinco.py --data 28/11/2026 --executar
   python importa_view_consinco.py --data 01/12/2026 --ate 15/12/2026 --executar --so-sem-pos
   --sem-aviso     não envia Discord/Telegram/e-mail
+  --testar-aviso  NÃO importa nada: lê do Consinco (só leitura) os arquivos do período que JÁ estão lá e
+                  envia o aviso + PDF completo, igual ao de uma importação real. Ex.:
+                  python importa_view_consinco.py --data 28/11/2026 --testar-aviso --so-sem-pos
 
 Avisos (aviso_view.py, mesmas regras da rotina POS): Discord e Telegram com valores por dia/tipo/status;
 e-mail sem valores + PDF com senha (EMAIL_PDF_SENHA) com o relatório completo por loja.
@@ -189,6 +192,8 @@ def main():
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--simular", action="store_true")
     g.add_argument("--executar", action="store_true")
+    g.add_argument("--testar-aviso", action="store_true",
+                   help="só leitura: manda o aviso e o PDF completo dos arquivos do período que já estão no Consinco")
     ap.add_argument("--so-sem-pos", action="store_true")
     ap.add_argument("--so-pagamentos", action="store_true")
     ap.add_argument("--liberar-pagamentos", action="store_true",
@@ -206,6 +211,8 @@ def main():
         tipos = ["SEM_POS"]
     if a.so_pagamentos:
         tipos = ["PAG_AJU"]
+    if a.testar_aviso:
+        a.sem_aviso = False
     if a.executar and "PAG_AJU" in tipos and not a.liberar_pagamentos:
         print("PAG_AJU quita títulos: em --executar ele só roda com --liberar-pagamentos. "
               "Seguindo só com o Sem POS.")
@@ -224,7 +231,8 @@ def main():
         print(linha, flush=True)
         linhas_rel.append(linha)
 
-    out(f"Importação Consinco (CAP00064) {'EXECUÇÃO' if a.executar else 'SIMULAÇÃO'} "
+    out(f"Importação Consinco (CAP00064) "
+        f"{'EXECUÇÃO' if a.executar else 'TESTE DE AVISO (só leitura)' if a.testar_aviso else 'SIMULAÇÃO'} "
         f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}: {', '.join(tipos)}")
     cfg = ler_env(achar_env(a.env))
     conn = conectar(cfg)
@@ -242,6 +250,16 @@ def main():
                     resumo.append((dia, tipo, "sem arquivo (pulado)", {}))
                     continue
                 cur = conn.cursor()
+                if a.testar_aviso:
+                    cur.execute("SELECT COUNT(1) FROM FI_BAIXACARTAOARQUIVO WHERE ARQUIVO = :a", a=arq.name)
+                    if cur.fetchone()[0]:
+                        tot = relatorio_arquivo(cur, arq.name, out)
+                        resumo.append((dia, tipo, "já estava no Consinco (teste, nada gravado)", tot))
+                        arquivos_pdf.append((dia, tipo, arq, "já estava no Consinco"))
+                    else:
+                        out(f"   {arq.name} não está no Consinco - fora do teste")
+                        resumo.append((dia, tipo, "arquivo ainda não importado (teste)", {}))
+                    continue
                 motivo = ja_no_consinco(cur, tipo, dia, arq.name)
                 if motivo:
                     out(f"   NÃO IMPORTADO: {motivo}")
@@ -283,7 +301,11 @@ def main():
         arq_rel.write_text("\n".join(linhas_rel) + "\n", encoding="utf-8")
         print(f"Relatório: {arq_rel}")
         if not a.sem_aviso:
-            texto = montar_aviso(ini, fim, a.executar, resumo, erros)
+            texto = montar_aviso(ini, fim, a.executar or a.testar_aviso, resumo, erros)
+            if a.testar_aviso:
+                linhas = texto.splitlines()
+                linhas[0] = "🔔 TESTE de aviso Sem POS/Pagamentos (nada foi importado; situação atual no Consinco)"
+                texto = "\n".join(linhas)
             aviso_view.enviar(cfg, texto, "\n".join(linhas_rel), rel_dir, "importacao_consinco",
                               gerar_pdf=lambda: relatorio_view_pdf.gerar(
                                   det, texto_execucao=texto,
