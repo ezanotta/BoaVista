@@ -34,8 +34,10 @@ from decimal import Decimal
 from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
-if (PASTA / "ms-playwright").exists():
-    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(PASTA / "ms-playwright"))
+for _pw in (PASTA / "ms-playwright", PASTA.parent / "ms-playwright"):   # servidor: D:\Scripts\BoaVista\ms-playwright
+    if _pw.exists():
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(_pw))
+        break
 
 URL_LOGIN = "https://viewsystem.com.br/view/pages/inicial/login-view.xhtml"
 URL_BAIXA = "https://viewsystem.com.br/view/pages/integracao/baixaArquivoConsinco/baixaArquivoConsinco.xhtml"
