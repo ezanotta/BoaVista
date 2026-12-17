@@ -67,3 +67,9 @@ Na pasta do servidor `D:\Scripts\BoaVista` (a mesma da "BoaVista Rotina Diaria",
 
 Cada execução pega os últimos 3 dias até ontem (`--recuperar 3`) e pula o que já existe, então um dia com o servidor
 desligado é recuperado no dia seguinte. Para baixar de novo um dia: `executar_view_servidor.bat --data 15/12/2026 --refazer`.
+
+## Consultas e vínculo SODEXO
+
+- `sql_consultas/S1..S11`: consultas **só leitura** usadas para mapear a importação CAP00064 e o caso SODEXO.
+- `sql_vinculo_sodexo/`: V0 (backup), V1 (vincula + Salvar, **grava, só com autorização**), V2 (confere), V9 (desfaz linhas em P).
+- Documentação: `../docs/Documentacao_SemPOS_Pagamentos_SODEXO.pdf`.
