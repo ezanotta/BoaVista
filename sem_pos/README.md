@@ -73,3 +73,19 @@ desligado é recuperado no dia seguinte. Para baixar de novo um dia: `executar_v
 - `sql_consultas/S1..S11`: consultas **só leitura** usadas para mapear a importação CAP00064 e o caso SODEXO.
 - `sql_vinculo_sodexo/`: V0 (backup), V1 (vincula + Salvar, **grava, só com autorização**), V2 (confere), V9 (desfaz linhas em P).
 - Documentação: `../docs/Documentacao_SemPOS_Pagamentos_SODEXO.pdf`.
+
+## Avisos e relatório completo (mesmas regras da rotina POS)
+
+`aviso_view.py` usa o `notificar.py` da pasta de cima e as mesmas chaves do `.env`:
+
+| Canal | O que recebe |
+|---|---|
+| Discord e Telegram | Resumo com valores **e** o PDF completo (com senha) |
+| E-mail | Resumo **sem valores** (R$ ocultos) + PDF completo com a senha `EMAIL_PDF_SENHA` |
+
+O PDF **nunca sai sem senha**: com `EMAIL_PDF_SENHA` vazia, nenhum canal recebe PDF.
+
+- `baixar_view_completo.py` avisa ao fim de cada download (por dia: Sem POS e Pagamentos, linhas e valores). O PDF traz os relatórios das pastas.
+- `importa_view_consinco.py` avisa ao fim de cada importação. O PDF (`relatorio_view_pdf.py`) traz o resumo por arquivo, as tabelas loja × situação e operadora × situação, os motivos de rejeição e **todas as linhas rejeitadas**. Com `--pdf-todas-linhas`, traz todas as linhas.
+- `--sem-aviso` desliga os avisos. `baixar_view_completo.py --testar-aviso` manda só uma mensagem de teste com PDF.
+- Precisa de `notificar.py` e `relatorio_pdf.py` em `D:\Scripts\BoaVista` (já existem na rotina POS) e de reportlab, pypdf e cryptography na `.venv`.

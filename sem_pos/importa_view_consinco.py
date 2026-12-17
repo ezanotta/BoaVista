@@ -24,6 +24,10 @@ Uso (pasta sem_pos; .env com ORACLE_*):
   python importa_view_consinco.py --data 28/11/2026 --simular
   python importa_view_consinco.py --data 28/11/2026 --executar
   python importa_view_consinco.py --data 01/12/2026 --ate 15/12/2026 --executar --so-sem-pos
+  --sem-aviso     não envia Discord/Telegram/e-mail
+
+Avisos (aviso_view.py, mesmas regras da rotina POS): Discord e Telegram com valores por dia/tipo/status;
+e-mail sem valores + PDF com senha (EMAIL_PDF_SENHA) com o relatório completo por loja.
 """
 import argparse
 import datetime as dt
@@ -35,6 +39,8 @@ from pathlib import Path
 PASTA = Path(__file__).resolve().parent
 sys.path.insert(0, str(PASTA.parent))          # importa_pos_consinco.py fica na pasta de cima
 from importa_pos_consinco import conectar, ler_env  # noqa: E402
+import aviso_view  # noqa: E402
+import relatorio_view_pdf  # noqa: E402
 
 USUARIO_CONSINCO = "EZANOTTA"
 LAYOUT = "PADRÃO"
@@ -140,6 +146,37 @@ def relatorio_arquivo(cur, nome, out):
     return tot
 
 
+NOME_STATUS = {"C": "conciliadas", "Q": "quitadas", "R": "REJEITADAS", "I": "importadas (sem processar)",
+               "P": "vinculadas (aguardando)"}
+
+
+def montar_aviso(ini, fim, executar, resumo, erros):
+    rej = sum(t.get("R", [0])[0] for _d, _t, _s, t in resumo)
+    if erros:
+        titulo = "❌ BoaVista Sem POS/Pagamentos: FALHA na importação Consinco"
+    elif rej:
+        titulo = "⚠️ BoaVista Sem POS/Pagamentos: importado com REJEITADAS"
+    elif not any(s == "importado" for _d, _t, s, _x in resumo):
+        titulo = "✅ BoaVista Sem POS/Pagamentos: nada pendente no Consinco"
+    else:
+        titulo = "✅ BoaVista Sem POS/Pagamentos: importação Consinco OK"
+    L = aviso_view.cabecalho(titulo, simular=not executar)
+    L.append(f"Período: {ini:%d/%m/%Y} a {fim:%d/%m/%Y}")
+    dia_ant = None
+    for dia, tipo, sit, tot in resumo:
+        if dia != dia_ant:
+            L += ["", f"Dia {dia:%d/%m/%Y}"]
+            dia_ant = dia
+        L.append(f"  {'Sem POS' if tipo == 'SEM_POS' else 'Pagamentos'}: {sit}")
+        for st, (q, vt, vp) in sorted(tot.items()):
+            L.append(f"     {NOME_STATUS.get(st, st):<26} {q:>6}  {brl(vt):>16}")
+    if rej:
+        L += ["", f"Rejeitadas: {rej} (motivos no PDF/relatório; SODEXO depende do vínculo autorizado)"]
+    if erros:
+        L += ["", "Houve ERRO: confira o relatório antes de reexecutar."]
+    return "\n".join(L)
+
+
 def main():
     for f in (sys.stdout, sys.stderr):
         try:
@@ -158,6 +195,9 @@ def main():
                     help="permite --executar no PAG_AJU (quita títulos). Só depois de validar 1 dia com a equipe.")
     ap.add_argument("--base", default=str(PASTA.parent), help="pasta que contém SemPOS_Todas e PagamentosAjustes")
     ap.add_argument("--env")
+    ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
+    ap.add_argument("--pdf-todas-linhas", action="store_true",
+                    help="o PDF lista TODAS as linhas (não só as rejeitadas); pode ficar com centenas de páginas")
     a = ap.parse_args()
     ini = dt.datetime.strptime(a.data, "%d/%m/%Y").date()
     fim = dt.datetime.strptime(a.ate, "%d/%m/%Y").date() if a.ate else ini
@@ -176,6 +216,8 @@ def main():
     rel_dir = base / "relatorios_view"
     rel_dir.mkdir(parents=True, exist_ok=True)
     linhas_rel = []
+    resumo = []          # (dia, tipo, situação, totais por status)
+    arquivos_pdf = []    # (dia, tipo, nome do arquivo, situação) para o PDF completo
 
     def out(msg):
         linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}"
@@ -184,8 +226,10 @@ def main():
 
     out(f"Importação Consinco (CAP00064) {'EXECUÇÃO' if a.executar else 'SIMULAÇÃO'} "
         f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}: {', '.join(tipos)}")
-    conn = conectar(ler_env(achar_env(a.env)))
+    cfg = ler_env(achar_env(a.env))
+    conn = conectar(cfg)
     erros = 0
+    det = []             # detalhe dos arquivos para o PDF
     try:
         dia = ini
         while dia <= fim:
@@ -195,30 +239,55 @@ def main():
                 out(f"{dia:%d/%m/%Y} {tipo}:")
                 if not arq.exists():
                     out(f"   sem arquivo {arq} (View sem resultado ou não baixado) - pulado")
+                    resumo.append((dia, tipo, "sem arquivo (pulado)", {}))
                     continue
                 cur = conn.cursor()
                 motivo = ja_no_consinco(cur, tipo, dia, arq.name)
                 if motivo:
                     out(f"   NÃO IMPORTADO: {motivo}")
+                    tot = {}
                     if "arquivo" in motivo and "já importado" in motivo:
-                        relatorio_arquivo(cur, arq.name, out)
+                        tot = relatorio_arquivo(cur, arq.name, out)
+                    resumo.append((dia, tipo, "já estava no Consinco", tot))
+                    if tot:
+                        arquivos_pdf.append((dia, tipo, arq.name, "já estava no Consinco"))
                     continue
                 try:
-                    if importar(conn, tipo, arq, a.executar, out) == "importado":
-                        relatorio_arquivo(conn.cursor(), arq.name, out)
+                    r = importar(conn, tipo, arq, a.executar, out)
+                    tot = relatorio_arquivo(conn.cursor(), arq.name, out) if r == "importado" else {}
+                    resumo.append((dia, tipo, "importado" if r == "importado" else "simulado (nada gravado)", tot))
+                    if r == "importado":
+                        arquivos_pdf.append((dia, tipo, arq.name, "importado nesta execução"))
                 except Exception as e:
                     erros += 1
                     conn.rollback()
                     out(f"   ERRO: {str(e).splitlines()[0]}")
+                    resumo.append((dia, tipo, f"ERRO: {str(e).splitlines()[0][:150]}", {}))
                     if tipo == "SEM_POS":
                         out("   PAG_AJU deste dia não será importado (Sem POS falhou)")
                         break
             dia += dt.timedelta(days=1)
+        if not a.sem_aviso:
+            try:     # lê o detalhe ANTES de fechar a conexão (o PDF é montado no envio)
+                cur = conn.cursor()
+                det = [{"dia": d, "tipo": t, "arquivo": n, "situacao": s, "rows": relatorio_view_pdf.ler_linhas(cur, n)}
+                       for d, t, n, s in arquivos_pdf]
+            except Exception as e:
+                det = []
+                out(f"Aviso: detalhe para o PDF não lido ({type(e).__name__}: {str(e)[:150]})")
     finally:
         conn.close()
         arq_rel = rel_dir / f"importacao_consinco_{dt.datetime.now():%Y%m%d_%H%M%S}.txt"
         arq_rel.write_text("\n".join(linhas_rel) + "\n", encoding="utf-8")
         print(f"Relatório: {arq_rel}")
+        if not a.sem_aviso:
+            texto = montar_aviso(ini, fim, a.executar, resumo, erros)
+            aviso_view.enviar(cfg, texto, "\n".join(linhas_rel), rel_dir, "importacao_consinco",
+                              gerar_pdf=lambda: relatorio_view_pdf.gerar(
+                                  det, texto_execucao=texto,
+                                  empresa=cfg.get("PDF_EMPRESA") or "Estancia Supermercados",
+                                  elaborado=cfg.get("PDF_ELABORADO_POR") or "EZ_Bot - EZConnectIT",
+                                  todas_linhas=a.pdf_todas_linhas))
     sys.exit(1 if erros else 0)
 
 

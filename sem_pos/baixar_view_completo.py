@@ -16,6 +16,11 @@ Uso (na pasta sem_pos):
   --so-sem-pos | --so-pagamentos     baixa só um dos dois
   --refazer                          baixa de novo o que já existe
   --pasta-sem-pos / --pasta-pagamentos   trocam as pastas
+  --sem-aviso                        não envia Discord/Telegram/e-mail
+  --testar-aviso                     só envia uma mensagem de teste (mesmas regras da rotina POS)
+
+Avisos (aviso_view.py, mesmas regras do notificar.py da rotina POS): Discord e Telegram com valores;
+e-mail sem valores + PDF com senha (EMAIL_PDF_SENHA).
 """
 import argparse
 import datetime as dt
@@ -24,6 +29,7 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
+import aviso_view
 import baixar_pagamentos_ajustes as pa
 import baixar_sem_pos as sp
 from baixar_sem_pos import data_br, foto, ler_env, log, sair_do_view
@@ -40,7 +46,38 @@ def achar_env(arg):
     return next((c for c in candidatos if c.exists()), candidatos[-1])
 
 
-def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa: bool, refazer: bool) -> int:
+def montar_aviso(dias, res_sp, res_pa, erro_geral=None):
+    """Mensagem curta, com valores (Discord/Telegram); o e-mail recebe a mesma sem os R$."""
+    falhas = [r for r in res_sp if r[2] == "erro"] + [r for r in res_pa if r[1] == "erro"]
+    if erro_geral or falhas:
+        titulo = "❌ BoaVista Sem POS/Pagamentos: FALHA no download"
+    elif not any(r[2] == "baixado" for r in res_sp) and not any(r[1] == "baixado" for r in res_pa):
+        titulo = "✅ BoaVista Sem POS/Pagamentos: nada pendente"
+    else:
+        titulo = "✅ BoaVista Sem POS/Pagamentos: download OK"
+    L = aviso_view.cabecalho(titulo)
+    L.append(f"Período: {dias[0]:%d/%m/%Y} a {dias[-1]:%d/%m/%Y}")
+    sit = {"baixado": "baixado", "existia": "já existia", "sem": "sem transações no View", "erro": "ERRO"}
+    for dia in dias:
+        L += ["", f"Dia {dia:%d/%m/%Y}"]
+        for d, _op, s, q, v, _a in res_sp:
+            if d == dia:
+                L.append(f"  Sem POS    : {sit[s]:<22} {q:>6} linhas  {sp.brl(v):>16}" if s in ("baixado", "existia")
+                         else f"  Sem POS    : {sit[s]}")
+        for d, s, q, v, _a in res_pa:
+            if d == dia:
+                L.append(f"  Pagamentos : {sit[s]:<22} {q:>6} linhas  {sp.brl(v):>16} líq." if s in ("baixado", "existia")
+                         else f"  Pagamentos : {sit[s]}")
+    if erro_geral:
+        L += ["", f"Parou em: {erro_geral[:300]}", "Os dias faltantes serão tentados na próxima execução."]
+    elif falhas:
+        L += ["", "Dias com ERRO serão tentados de novo na próxima execução."]
+    L += ["", f"Pastas: {PASTA.parent / 'SemPOS_Todas'} | {PASTA.parent / 'PagamentosAjustes'}"]
+    return "\n".join(L)
+
+
+def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa: bool, refazer: bool,
+             avisar: bool = True) -> int:
     from playwright.sync_api import TimeoutError as PwTimeout, sync_playwright
     usuario, senha = cfg.get("VIEW_USUARIO", ""), cfg.get("VIEW_SENHA", "")
     if not usuario or not senha:
@@ -52,6 +89,7 @@ def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa
     log_sp.mkdir(exist_ok=True)
     log_pa.mkdir(exist_ok=True)
     res_sp, res_pa, erros = [], [], 0
+    erro_geral = None
 
     with sync_playwright() as pw:
         nav = pw.chromium.launch(headless=cfg.get("VIEW_VISIVEL", "0") != "1")
@@ -109,6 +147,11 @@ def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa
                         foto(page, log_pa, f"erro_{dia:%d%m%Y}")
                         log(f"{dia:%d/%m/%Y} Pagamentos: ERRO {str(e).splitlines()[0]}")
                         res_pa.append((dia, "erro", 0, Decimal("0"), ""))
+        except Exception as e:
+            erros += 1
+            erro_geral = str(e).splitlines()[0] if str(e) else type(e).__name__
+            foto(page, pasta_geral, "erro_geral")
+            log(f"View: ERRO {erro_geral}")
         finally:
             if logado:
                 try:
@@ -133,6 +176,9 @@ def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa
             agora = dt.datetime.now()
             (pasta_geral / f"view_completo_{agora:%Y%m%d_%H%M%S}.log").write_text(
                 "\n".join(sp.LOG) + "\n", encoding="utf-8")
+            if avisar:
+                aviso_view.enviar(cfg, montar_aviso(dias, res_sp, res_pa, erro_geral), "\n\n".join(partes),
+                                  pasta_geral, "view_sempos_pagamentos")
     return 1 if erros else 0
 
 
@@ -153,7 +199,16 @@ def main():
     ap.add_argument("--so-pagamentos", action="store_true")
     ap.add_argument("--refazer", action="store_true")
     ap.add_argument("--env")
+    ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
+    ap.add_argument("--testar-aviso", action="store_true", help="só envia uma mensagem de teste")
     a = ap.parse_args()
+    if a.testar_aviso:
+        cfg = ler_env(achar_env(a.env))
+        txt = "\n".join(aviso_view.cabecalho("🔔 Teste de aviso BoaVista Sem POS/Pagamentos")
+                        + ["Valor de exemplo: R$ 1.234,56 (no e-mail deve aparecer oculto)"])
+        aviso_view.enviar(cfg, txt, "PDF de teste: se abriu com a senha, está funcionando.",
+                          PASTA.parent / "relatorios_view", "teste_aviso_view")
+        return
     if a.so_sem_pos and a.so_pagamentos:
         sys.exit("use só um de --so-sem-pos / --so-pagamentos")
     if a.recuperar:
@@ -170,7 +225,7 @@ def main():
         sys.exit("o último dia tem que ser no máximo ontem")
     dias = [ini + dt.timedelta(days=i) for i in range((fim - ini).days + 1)]
     sys.exit(executar(ler_env(achar_env(a.env)), dias, Path(a.pasta_sem_pos), Path(a.pasta_pagamentos),
-                      not a.so_pagamentos, not a.so_sem_pos, a.refazer))
+                      not a.so_pagamentos, not a.so_sem_pos, a.refazer, not a.sem_aviso))
 
 
 if __name__ == "__main__":
