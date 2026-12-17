@@ -3,7 +3,8 @@ Boa Vista (View): UM login, baixa os dois arquivos do dia, com Op. de Cartões =
 cada um na sua pasta, e faz logout no fim (mesmo se der erro).
 
   1. Transações Sem POS   -> Período de VENDAS = o dia     -> <BoaVista>\\SemPOS_Todas\\SEMPOS_TODAS_DDMMAAAA.TXT
-  2. Pagamento E Ajustes  -> Período de PAGAMENTO = o dia  -> <BoaVista>\\PagamentosAjustes\\PAGAJ_DDMMAAAA.TXT
+  2. Pagamento E Ajustes  -> Período de PAGAMENTO = o dia  -> <BoaVista>\\PagamentosAjustes\\<NOME ORIGINAL DO VIEW>
+     (o nome não pode ser mudado; índice dia -> arquivo em _arquivos_por_dia.csv)
 
 No fim grava um relatório em cada pasta (linhas e valores; dias sem arquivo = View sem resultado)
 e um resumo geral em <BoaVista>\\relatorios_view\\.
@@ -129,13 +130,14 @@ def executar(cfg, dias, pasta_sp: Path, pasta_pa: Path, fazer_sp: bool, fazer_pa
                         res_sp.append((dia, "TODAS", "erro", 0, Decimal("0"), ""))
                 # ---------- 2. Pagamento E Ajustes (pagamentos do dia), todas as operadoras
                 if fazer_pa:
-                    destino = pasta_pa / f"PAGAJ_{dia:%d%m%Y}.TXT"
+                    destino = pasta_pa / f"dia_{dia:%d%m%Y}.TXT"   # só a pasta conta: nome = original do View
+                    existente = pa.arquivo_do_dia(pasta_pa, dia)
                     try:
-                        if destino.exists() and not refazer:
-                            qtd, valor = pa.contar(destino)
-                            log(f"{dia:%d/%m/%Y} Pagamentos: já existe {destino.name}")
-                            res_pa.append((dia, "existia", qtd, valor, destino.name))
-                        elif pa.baixar_dia(page, dia, destino, log_pa, PwTimeout, False):
+                        if existente and not refazer:
+                            qtd, valor = pa.contar(existente)
+                            log(f"{dia:%d/%m/%Y} Pagamentos: já existe {existente.name}")
+                            res_pa.append((dia, "existia", qtd, valor, existente.name))
+                        elif (destino := pa.baixar_dia(page, dia, destino, log_pa, PwTimeout, False)):
                             qtd, valor = pa.contar(destino)
                             log(f"{dia:%d/%m/%Y} Pagamentos: baixado {destino.name} ({qtd} linhas, líquido {sp.brl(valor)})")
                             res_pa.append((dia, "baixado", qtd, valor, destino.name))

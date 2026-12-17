@@ -97,7 +97,7 @@ def gerar(arquivos, texto_execucao="", empresa="Estancia Supermercados Ltda", el
         n += 1
         el.append(Paragraph(f"{n}. Status da execução", H))
         for linha in texto_execucao.strip().splitlines():
-            for e, t in (("✅", "[OK]"), ("❌", "[FALHA]"), ("⚠️", "[ATENÇÃO]"), ("⚠", "[ATENÇÃO]"), ("🔔", "")):
+            for e, t in (("✅", "[OK]"), ("❌", "[FALHA]"), ("⚠️", "[ATENÇÃO]"), ("⚠", "[ATENÇÃO]"), ("🔔", "[TESTE]"), ("⏳", "[AGUARDANDO]")):
                 linha = linha.replace(e, t)
             linha = "".join(ch for ch in linha if ord(ch) < 0x2000)
             el.append(Paragraph(esc(linha).replace(" ", "&nbsp;") or "&nbsp;", PRE))

@@ -1,7 +1,8 @@
 """
 Importa no Consinco (tela CAP00064 - Baixa de títulos por arquivo NSU, layout PADRÃO) os TXT do View:
   SEM POS   -> SemPOS_Todas\\SEMPOS_TODAS_DDMMAAAA.TXT   (concilia vendas com os títulos, status C/R)
-  PAG_AJU   -> PagamentosAjustes\\PAGAJ_DDMMAAAA.TXT      (quita títulos, status Q/R)
+  PAG_AJU   -> PagamentosAjustes\\<nome original do View> (quita títulos, status Q/R; achado pelo índice
+               _arquivos_por_dia.csv; o nome NÃO pode ser mudado)
 
 Sequência igual à da tela (SQL Monitor 16/12/2026):
   1. ALTER SESSION NLS_NUMERIC_CHARACTERS='.,'
@@ -20,7 +21,17 @@ Proteções:
   - --simular só lê (não grava nada);
   - Sem POS do dia é importado ANTES do PAG_AJU do mesmo dia (mesma ordem da equipe).
 
+Trava da tesouraria (reunião 17/12/2026): Sem POS só é importado se a TESOURARIA do dia estiver FECHADA
+em todas as lojas (BV_LOJAS, padrão 1,2,4,6): todos os turnos do PDV fechados e importados, a loja com
+caixa na tesouraria (loja 4 fecha domingo: BV_FECHADAS_DOMINGO) e TODOS os caixas acertados (ACERTADO='S').
+
+Modo --automatico (tarefa agendada): Sem POS de BV_SEMPOS_INICIO (27/11/2026) até o menor entre
+hoje - BV_SEMPOS_DEFASAGEM (7 dias) e BV_SEMPOS_ATE (30/11/2026), só dias ainda não importados e com a
+tesouraria fechada. Pagamento E Ajustes continua TRAVADO (só com --liberar-pagamentos).
+
 Uso (pasta sem_pos; .env com ORACLE_*):
+  python importa_view_consinco.py --automatico --simular      (mostra o que faria)
+  python importa_view_consinco.py --automatico --executar
   python importa_view_consinco.py --data 28/11/2026 --simular
   python importa_view_consinco.py --data 28/11/2026 --executar
   python importa_view_consinco.py --data 01/12/2026 --ate 15/12/2026 --executar --so-sem-pos
@@ -43,6 +54,7 @@ PASTA = Path(__file__).resolve().parent
 sys.path.insert(0, str(PASTA.parent))          # importa_pos_consinco.py fica na pasta de cima
 from importa_pos_consinco import conectar, ler_env  # noqa: E402
 import aviso_view  # noqa: E402
+import baixar_pagamentos_ajustes as pa  # noqa: E402
 import relatorio_view_pdf  # noqa: E402
 
 USUARIO_CONSINCO = "EZANOTTA"
@@ -54,6 +66,58 @@ TIPOS = {
                 "coluna_data": "DTAPAGAMENTO", "ok": ("Q",)},
 }
 LOJAS = {1: "01 ARACA", 2: "02 CENTRO", 3: "03 CANGUERA", 4: "04 VILLACA", 6: "06 TABOAO"}
+# decisões da reunião de 17/12/2026 (podem ser trocadas no .env)
+PADRAO_INICIO, PADRAO_ATE, PADRAO_DEFASAGEM = "27/11/2026", "30/11/2026", 7
+
+
+def caminho_arquivo(base: Path, tipo: str, dia):
+    t = TIPOS[tipo]
+    if tipo == "PAG_AJU":
+        return pa.arquivo_do_dia(base / t["pasta"], dia)
+    arq = base / t["pasta"] / t["nome"].format(d=dia)
+    return arq if arq.exists() else None
+
+
+def tesouraria_fechada(cur, dia, cfg):
+    """Lista do que falta para a tesouraria do dia estar fechada (vazia = fechada). Só leitura."""
+    lojas = [int(x) for x in (cfg.get("BV_LOJAS") or "1,2,4,6").replace(";", ",").split(",") if x.strip()]
+    fechadas_dom = {int(x) for x in (cfg.get("BV_FECHADAS_DOMINGO") or "4").replace(";", ",").split(",")
+                    if x.strip()}
+    em = ",".join(str(l) for l in lojas)
+    cur.execute(f"""
+        SELECT nroempresa,
+               SUM(CASE WHEN fechou = 0 THEN 1 ELSE 0 END),
+               SUM(CASE WHEN fechou = 1 AND importado = 0 THEN 1 ELSE 0 END)
+          FROM (SELECT b.nroempresa, b.nrocheckout, b.seqturno, b.seqoperador,
+                       MAX(CASE WHEN b.tipoevento = 'F' THEN 1 ELSE 0 END) fechou,
+                       MAX(CASE WHEN EXISTS (SELECT 1 FROM fi_tsmovtooperador z
+                                              WHERE z.codoperador = b.seqoperador AND z.nropdv = b.nrocheckout
+                                                AND z.nroempresa = b.nroempresa AND z.dtamovimento = b.dtaabertura
+                                                AND z.nroturno = b.seqturno) THEN 1 ELSE 0 END) importado
+                  FROM mfl_financeiro b
+                 WHERE b.dtaabertura >= :d AND b.dtaabertura < :d + 1
+                   AND b.nroempresa IN ({em}) AND b.seqturno > 0 AND b.seqoperador != 0
+                 GROUP BY b.nroempresa, b.nrocheckout, b.seqturno, b.seqoperador)
+         GROUP BY nroempresa""", d=dia)
+    pdv = {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in cur.fetchall()}
+    cur.execute(f"""SELECT nroempresa, COUNT(*), SUM(CASE WHEN NVL(acertado, 'N') <> 'S' THEN 1 ELSE 0 END)
+                      FROM fi_tsmovtooperador
+                     WHERE dtamovimento = :d AND nroempresa IN ({em}) GROUP BY nroempresa""", d=dia)
+    tes = {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in cur.fetchall()}
+    faltas = []
+    for l in lojas:
+        nome = LOJAS.get(l, f"loja {l}")
+        abertos, nao_imp = pdv.get(l, (0, 0))
+        caixas, nao_acertados = tes.get(l, (0, 0))
+        if abertos:
+            faltas.append(f"{nome}: {abertos} turno(s) sem fechamento no PDV")
+        if nao_imp:
+            faltas.append(f"{nome}: {nao_imp} turno(s) fechado(s) ainda não importado(s) na tesouraria")
+        if not caixas and not abertos and not nao_imp and not (dia.weekday() == 6 and l in fechadas_dom):
+            faltas.append(f"{nome}: sem caixa na tesouraria")
+        if nao_acertados:
+            faltas.append(f"{nome}: {nao_acertados} de {caixas} caixa(s) ainda não acertado(s)")
+    return faltas
 
 
 def brl(v):
@@ -159,6 +223,9 @@ def montar_aviso(ini, fim, executar, resumo, erros):
         titulo = "❌ BoaVista Sem POS/Pagamentos: FALHA na importação Consinco"
     elif rej:
         titulo = "⚠️ BoaVista Sem POS/Pagamentos: importado com REJEITADAS"
+    elif any(s_.startswith("aguardando tesouraria") for _d, _t, s_, _x in resumo) and \
+            not any(s_ == "importado" for _d, _t, s_, _x in resumo):
+        titulo = "⏳ BoaVista Sem POS/Pagamentos: aguardando a tesouraria fechar"
     elif not any(s == "importado" for _d, _t, s, _x in resumo):
         titulo = "✅ BoaVista Sem POS/Pagamentos: nada pendente no Consinco"
     else:
@@ -187,7 +254,7 @@ def main():
         except Exception:
             pass
     ap = argparse.ArgumentParser(description="Importa Sem POS / PAG_AJU do View no Consinco (CAP00064).")
-    ap.add_argument("--data", required=True)
+    ap.add_argument("--data", help="DD/MM/AAAA (obrigatório, menos no --automatico)")
     ap.add_argument("--ate")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--simular", action="store_true")
@@ -199,13 +266,36 @@ def main():
     ap.add_argument("--liberar-pagamentos", action="store_true",
                     help="permite --executar no PAG_AJU (quita títulos). Só depois de validar 1 dia com a equipe.")
     ap.add_argument("--base", default=str(PASTA.parent), help="pasta que contém SemPOS_Todas e PagamentosAjustes")
+    ap.add_argument("--automatico", action="store_true",
+                    help="tarefa agendada: Sem POS de BV_SEMPOS_INICIO até min(hoje - BV_SEMPOS_DEFASAGEM, "
+                         "BV_SEMPOS_ATE), só dias não importados e com a tesouraria fechada")
+    ap.add_argument("--sem-trava-tesouraria", action="store_true",
+                    help="importa mesmo com a tesouraria do dia aberta (NÃO recomendado)")
     ap.add_argument("--env")
     ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
     ap.add_argument("--pdf-todas-linhas", action="store_true",
                     help="o PDF lista TODAS as linhas (não só as rejeitadas); pode ficar com centenas de páginas")
     a = ap.parse_args()
-    ini = dt.datetime.strptime(a.data, "%d/%m/%Y").date()
-    fim = dt.datetime.strptime(a.ate, "%d/%m/%Y").date() if a.ate else ini
+    cfg = ler_env(achar_env(a.env))
+    br = lambda x: dt.datetime.strptime(x.strip(), "%d/%m/%Y").date()  # noqa: E731
+    if a.automatico:
+        if a.data or a.ate:
+            sys.exit("use --automatico OU --data/--ate")
+        a.so_sem_pos = True
+        ini = br(cfg.get("BV_SEMPOS_INICIO") or PADRAO_INICIO)
+        defas = int(cfg.get("BV_SEMPOS_DEFASAGEM") or PADRAO_DEFASAGEM)
+        fim = dt.date.today() - dt.timedelta(days=defas)
+        limite = (cfg.get("BV_SEMPOS_ATE") if cfg.get("BV_SEMPOS_ATE") is not None else PADRAO_ATE).strip()
+        if limite:
+            fim = min(fim, br(limite))
+        if fim < ini:
+            print(f"Automático: nada a fazer (janela {ini:%d/%m/%Y} a {fim:%d/%m/%Y} vazia).")
+            sys.exit(0)
+    else:
+        if not a.data:
+            sys.exit("informe --data (ou use --automatico)")
+        ini = br(a.data)
+        fim = br(a.ate) if a.ate else ini
     tipos = ["SEM_POS", "PAG_AJU"]
     if a.so_sem_pos:
         tipos = ["SEM_POS"]
@@ -234,7 +324,6 @@ def main():
     out(f"Importação Consinco (CAP00064) "
         f"{'EXECUÇÃO' if a.executar else 'TESTE DE AVISO (só leitura)' if a.testar_aviso else 'SIMULAÇÃO'} "
         f"{ini:%d/%m/%Y} a {fim:%d/%m/%Y}: {', '.join(tipos)}")
-    cfg = ler_env(achar_env(a.env))
     conn = conectar(cfg)
     erros = 0
     det = []             # detalhe dos arquivos para o PDF
@@ -243,10 +332,10 @@ def main():
         while dia <= fim:
             for tipo in tipos:
                 t = TIPOS[tipo]
-                arq = base / t["pasta"] / t["nome"].format(d=dia)
+                arq = caminho_arquivo(base, tipo, dia)
                 out(f"{dia:%d/%m/%Y} {tipo}:")
-                if not arq.exists():
-                    out(f"   sem arquivo {arq} (View sem resultado ou não baixado) - pulado")
+                if not arq:
+                    out(f"   sem arquivo em {base / t['pasta']} (View sem resultado ou não baixado) - pulado")
                     resumo.append((dia, tipo, "sem arquivo (pulado)", {}))
                     continue
                 cur = conn.cursor()
@@ -261,6 +350,16 @@ def main():
                         resumo.append((dia, tipo, "arquivo ainda não importado (teste)", {}))
                     continue
                 motivo = ja_no_consinco(cur, tipo, dia, arq.name)
+                if not motivo and tipo == "SEM_POS" and not a.sem_trava_tesouraria:
+                    faltas = tesouraria_fechada(cur, dia, cfg)
+                    if faltas:
+                        out("   AGUARDANDO TESOURARIA: dia ainda não fechado - não importado")
+                        for f_ in faltas:
+                            out(f"      {f_}")
+                        resumo.append((dia, tipo, "aguardando tesouraria fechar: " + "; ".join(faltas)[:300], {}))
+                        if "PAG_AJU" in tipos:
+                            out("   PAG_AJU deste dia também fica para depois (Sem POS primeiro)")
+                        break
                 if motivo:
                     out(f"   NÃO IMPORTADO: {motivo}")
                     tot = {}

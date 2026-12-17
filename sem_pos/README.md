@@ -37,7 +37,7 @@ Um login só, e para cada dia baixa os dois arquivos com **Op. de Cartões = TOD
 | Arquivo | Data usada | Pasta | Nome |
 |---|---|---|---|
 | Transações Sem POS | Período de Vendas | `..\SemPOS_Todas` | `SEMPOS_TODAS_DDMMAAAA.TXT` |
-| Pagamento E Ajustes | Período de Pagamento | `..\PagamentosAjustes` | `PAGAJ_DDMMAAAA.TXT` |
+| Pagamento E Ajustes | Período de Pagamento | `..\PagamentosAjustes` | **nome original do View** (não pode mudar); índice `_arquivos_por_dia.csv` |
 
 Em 16/12/2026 o Sem POS com TODAS foi comparado com o baixado por operadora (01 a 15/12): idêntico linha a linha
 (`compara_sem_pos.py`). A operadora fica na coluna 5 de cada linha.
@@ -89,3 +89,10 @@ O PDF **nunca sai sem senha**: com `EMAIL_PDF_SENHA` vazia, nenhum canal recebe 
 - `importa_view_consinco.py` avisa ao fim de cada importação. O PDF (`relatorio_view_pdf.py`) traz o resumo por arquivo, as tabelas loja × situação e operadora × situação, os motivos de rejeição e **todas as linhas rejeitadas**. Com `--pdf-todas-linhas`, traz todas as linhas.
 - `--sem-aviso` desliga os avisos. `baixar_view_completo.py --testar-aviso` manda uma mensagem de teste curta. Para testar o PDF COMPLETO sem importar nada: `importa_view_consinco.py --data 28/11/2026 --testar-aviso --so-sem-pos` (só leitura; usa arquivos que já estão no Consinco).
 - Precisa de `notificar.py` e `relatorio_pdf.py` em `D:\Scripts\BoaVista` (já existem na rotina POS) e de reportlab, pypdf e cryptography na `.venv`.
+
+## Decisões da reunião de 17/12/2026
+
+- **Pagamento E Ajustes:** o arquivo fica com o **nome original do View**. Os antigos `PAGAJ_*.TXT` são ignorados; baixe de novo com `--so-pagamentos --refazer`. A importação continua **travada** até ser liberada (`--liberar-pagamentos`), e antes disso será validado um dia inteiro com a equipe.
+- **Sem POS automático:** `executar_view_servidor.bat` baixa os arquivos e depois roda `importa_view_consinco.py --automatico --executar`, que importa de 27/11 a 30/11/2026 com defasagem D-7. Só entram os dias que ainda não foram importados e cuja **tesouraria está fechada**: turnos do PDV fechados e importados, caixa na tesouraria e todos os caixas acertados, em todas as lojas. No `.env`, `BV_SEMPOS_INICIO`, `BV_SEMPOS_ATE` e `BV_SEMPOS_DEFASAGEM` mudam a janela; deixar `BV_SEMPOS_ATE` vazio tira o limite. `BV_SEM_IMPORTACAO=1` desliga a importação na tarefa.
+- **Avisos:** `VIEW_EMAIL_PARA` no `.env` define quem recebe os e-mails destes avisos (por exemplo, o administrativo). Vazio = `EMAIL_PARA`.
+- **SODEXO:** `sql_vinculo_sodexo/V1_vincula_sodexo.sql` vincula as 430 vendas. Só deve ser rodado com o ok do responsável. `relatorio_sodexo_revisar.py` faz o PDF com senha das vendas com **dois títulos possíveis**, com todos os dados, e manda por e-mail para conferência manual.

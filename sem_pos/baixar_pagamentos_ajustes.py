@@ -8,7 +8,10 @@ Filtros: Tipo de Arquivo = Pagamento E Ajustes (value 37); Tipo de Pagamento no 
 Data: por padrão Período de PAGAMENTO = o dia (Período de Vendas vazio).
       Com --por-vendas usa Período de VENDAS = o dia (Período de Pagamento vazio).
 
-Arquivos em <pasta>\\PAGAJ_<DDMMAAAA>.TXT   (padrão: ..\\PagamentosAjustes)
+Arquivos em <pasta> (padrão: ..\\PagamentosAjustes) com o NOME ORIGINAL gerado pelo View
+(regra do cliente, 17/12/2026: o nome do arquivo de Pagamento E Ajustes não pode ser mudado).
+O índice <pasta>\\_arquivos_por_dia.csv guarda qual arquivo é de qual dia de pagamento.
+Arquivos antigos PAGAJ_DDMMAAAA.TXT (nome trocado) são ignorados: baixe de novo com --refazer.
 Relatório final: <pasta>\\relatorio_pagamentos_ajustes_<...>.txt (linhas, valor, dias sem arquivo).
 
 Uso (na pasta sem_pos):
@@ -69,7 +72,40 @@ def detalhar(arquivo: Path):
     return qp, br, tx, lq, qa, va
 
 
-def baixar_dia(page, dia: dt.date, destino: Path, pasta_log, PwTimeout, por_vendas: bool) -> bool:
+INDICE = "_arquivos_por_dia.csv"
+
+
+def ler_indice(pasta: Path) -> dict:
+    arq = pasta / INDICE
+    if not arq.exists():
+        return {}
+    out = {}
+    for l in arq.read_text(encoding="utf-8").splitlines()[1:]:
+        p = l.split(";")
+        if len(p) >= 2 and p[1].strip():
+            out[p[0].strip()] = p[1].strip()
+    return out
+
+
+def gravar_indice(pasta: Path, dia: dt.date, nome: str):
+    ind = ler_indice(pasta)
+    ind[f"{dia:%d/%m/%Y}"] = nome
+    linhas = ["dia_pagamento;arquivo"] + [f"{d};{n}" for d, n in
+                                          sorted(ind.items(), key=lambda i: dt.datetime.strptime(i[0], "%d/%m/%Y"))]
+    (pasta / INDICE).write_text("\n".join(linhas) + "\n", encoding="utf-8")
+
+
+def arquivo_do_dia(pasta: Path, dia: dt.date):
+    """Arquivo (nome original do View) do dia de pagamento, ou None se ainda não foi baixado."""
+    nome = ler_indice(pasta).get(f"{dia:%d/%m/%Y}")
+    if nome and (pasta / nome).exists():
+        return pasta / nome
+    return None
+
+
+def baixar_dia(page, dia: dt.date, destino: Path, pasta_log, PwTimeout, por_vendas: bool):
+    """Baixa o TXT do dia e salva na pasta de `destino` com o NOME ORIGINAL do View.
+    Devolve o caminho salvo, ou False se o View não gerou arquivo."""
     abrir_tela(page, pasta_log, PwTimeout)
     page.locator(SEL_TIPO).select_option(label=TIPO_ARQUIVO)
     page.wait_for_load_state("networkidle")
@@ -106,10 +142,18 @@ def baixar_dia(page, dia: dt.date, destino: Path, pasta_log, PwTimeout, por_vend
         return False
     with page.expect_download() as d:
         gerar.click()
-    temp = destino.with_suffix(".parcial")
+    nome = Path(d.value.suggested_filename or "").name
+    if not nome or nome.upper().startswith("PAGAJ_"):
+        raise RuntimeError(f"View não informou o nome original do arquivo ({nome!r})")
+    final = destino.parent / nome
+    dono = [k for k, v in ler_indice(destino.parent).items() if v == nome and k != f"{dia:%d/%m/%Y}"]
+    if dono:
+        raise RuntimeError(f"o View gerou {nome}, mesmo nome do arquivo do dia {dono[0]}: não sobrescrevi")
+    temp = final.with_suffix(".parcial")
     d.value.save_as(temp)
-    temp.replace(destino)
-    return True
+    temp.replace(final)
+    gravar_indice(destino.parent, dia, nome)
+    return final
 
 
 def relatorio(pasta: Path, dias, resumo, por_vendas):
@@ -169,14 +213,16 @@ def executar(cfg, dias, pasta: Path, refazer: bool, por_vendas: bool) -> int:
             logado = True
             log("View: login ok")
             for dia in dias:
-                destino = pasta / f"PAGAJ_{dia:%d%m%Y}.TXT"
-                if destino.exists() and not refazer:
-                    qtd, valor = contar(destino)
-                    log(f"{dia:%d/%m/%Y}: já existe {destino.name} (use --refazer)")
-                    resumo.append((dia, "existia", qtd, valor, destino.name))
+                destino = pasta / f"dia_{dia:%d%m%Y}.TXT"      # só a pasta conta: o nome é o original do View
+                existente = arquivo_do_dia(pasta, dia)
+                if existente and not refazer:
+                    qtd, valor = contar(existente)
+                    log(f"{dia:%d/%m/%Y}: já existe {existente.name} (use --refazer)")
+                    resumo.append((dia, "existia", qtd, valor, existente.name))
                     continue
                 try:
-                    if baixar_dia(page, dia, destino, pasta_log, PwTimeout, por_vendas):
+                    destino = baixar_dia(page, dia, destino, pasta_log, PwTimeout, por_vendas)
+                    if destino:
                         qtd, valor = contar(destino)
                         log(f"{dia:%d/%m/%Y}: baixado {destino.name} ({qtd} linhas)")
                         resumo.append((dia, "baixado", qtd, valor, destino.name))
