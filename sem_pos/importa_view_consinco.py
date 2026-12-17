@@ -11,7 +11,10 @@ Sequência igual à da tela (SQL Monitor 16/12/2026):
   3. PKG_FITITULONSU.FIP_GRAVAPADRAO(usuario, 'PADRÃO', arquivo, 0, IMPORTAREGAJUSTE)  + COMMIT
   4. PKG_FITITULONSU.FIP_EXECUTARPROCESSO(usuario, arquivo, 'N', hoje, hoje)  (o "disquete":
      consiste, concilia, ajustes, quita e faz COMMIT por dentro; SEMPRE com o nome do arquivo)
-  5. Relatório por loja/status a partir de FI_BAIXACARTAOTRANSACAO.
+  5. Sem POS: vínculo automático das SODEXO rejeitadas (sodexo_vinculo.py, igual ao V1 / botão
+     "Vincular Transação" + Salvar), só quando há UM título certo; backup em BV_BKP_SODEXO_VINC.
+     Desliga com --sem-sodexo ou BV_SODEXO_AUTO=0 no .env.
+  6. Relatório por loja/status a partir de FI_BAIXACARTAOTRANSACAO.
 
 Proteções:
   - não importa se o arquivo (mesmo nome) já está em FI_BAIXACARTAOARQUIVO;
@@ -56,6 +59,7 @@ from importa_pos_consinco import conectar, ler_env  # noqa: E402
 import aviso_view  # noqa: E402
 import baixar_pagamentos_ajustes as pa  # noqa: E402
 import relatorio_view_pdf  # noqa: E402
+import sodexo_vinculo  # noqa: E402
 
 USUARIO_CONSINCO = "EZANOTTA"
 LAYOUT = "PADRÃO"
@@ -213,11 +217,13 @@ def relatorio_arquivo(cur, nome, out):
     return tot
 
 
+NOME_SDX = {"VINCULAR": "vinculadas", "AMBIGUA": "ambíguas", "SEM_TITULO": "sem título em aberto",
+            "DIVERGE": "data/valor diferente"}
 NOME_STATUS = {"C": "conciliadas", "Q": "quitadas", "R": "REJEITADAS", "I": "importadas (sem processar)",
                "P": "vinculadas (aguardando)"}
 
 
-def montar_aviso(ini, fim, executar, resumo, erros):
+def montar_aviso(ini, fim, executar, resumo, erros, sodexo=None):
     rej = sum(t.get("R", [0])[0] for _d, _t, _s, t in resumo)
     if erros:
         titulo = "❌ BoaVista Sem POS/Pagamentos: FALHA na importação Consinco"
@@ -240,8 +246,14 @@ def montar_aviso(ini, fim, executar, resumo, erros):
         L.append(f"  {'Sem POS' if tipo == 'SEM_POS' else 'Pagamentos'}: {sit}")
         for st, (q, vt, vp) in sorted(tot.items()):
             L.append(f"     {NOME_STATUS.get(st, st):<26} {q:>6}  {brl(vt):>16}")
+    if sodexo:
+        L.append("")
+    for dia, r in (sodexo or []):
+        partes = [f"{NOME_SDX[k]} {r[k][0]} ({brl(r[k][1])})" for k in NOME_SDX if k in r]
+        L.append(f"SODEXO {dia:%d/%m/%Y}: " + ("; ".join(partes) or "nenhuma rejeitada")
+                 + (f" · lote {r['lote']}" if r.get("lote") else ""))
     if rej:
-        L += ["", f"Rejeitadas: {rej} (motivos no PDF/relatório; SODEXO depende do vínculo autorizado)"]
+        L += ["", f"Rejeitadas: {rej} (motivos no PDF/relatório)"]
     if erros:
         L += ["", "Houve ERRO: confira o relatório antes de reexecutar."]
     return "\n".join(L)
@@ -271,6 +283,8 @@ def main():
                          "BV_SEMPOS_ATE), só dias não importados e com a tesouraria fechada")
     ap.add_argument("--sem-trava-tesouraria", action="store_true",
                     help="importa mesmo com a tesouraria do dia aberta (NÃO recomendado)")
+    ap.add_argument("--sem-sodexo", action="store_true",
+                    help="não faz o vínculo automático das SODEXO rejeitadas depois de importar o Sem POS")
     ap.add_argument("--env")
     ap.add_argument("--sem-aviso", action="store_true", help="não envia Discord/Telegram/e-mail")
     ap.add_argument("--pdf-todas-linhas", action="store_true",
@@ -315,6 +329,8 @@ def main():
     linhas_rel = []
     resumo = []          # (dia, tipo, situação, totais por status)
     arquivos_pdf = []    # (dia, tipo, caminho do arquivo, situação) para o PDF completo
+    sodexo = []          # (dia, resumo do vínculo SODEXO)
+    faz_sodexo = not a.sem_sodexo and (cfg.get("BV_SODEXO_AUTO") or "1").strip() != "0"
 
     def out(msg):
         linha = f"{dt.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}"
@@ -376,6 +392,18 @@ def main():
                     continue
                 try:
                     r = importar(conn, tipo, arq, a.executar, out)
+                    if tipo == "SEM_POS" and faz_sodexo:
+                        if r == "importado":
+                            try:
+                                rs = sodexo_vinculo.vincular(conn, arq.name, USUARIO_CONSINCO, True, out)
+                                sodexo.append((dia, rs))
+                            except Exception as e:
+                                erros += 1
+                                conn.rollback()
+                                out(f"   ERRO no vínculo SODEXO (importação do arquivo ficou OK): "
+                                    f"{str(e).splitlines()[0]}")
+                        else:
+                            out("   SODEXO: depois de importar, as rejeitadas com 1 título certo são vinculadas")
                     tot = relatorio_arquivo(conn.cursor(), arq.name, out) if r == "importado" else {}
                     resumo.append((dia, tipo, "importado" if r == "importado" else "simulado (nada gravado)", tot))
                     if r == "importado":
@@ -405,7 +433,7 @@ def main():
         arq_rel.write_text("\n".join(linhas_rel) + "\n", encoding="utf-8")
         print(f"Relatório: {arq_rel}")
         if not a.sem_aviso:
-            texto = montar_aviso(ini, fim, a.executar or a.testar_aviso, resumo, erros)
+            texto = montar_aviso(ini, fim, a.executar or a.testar_aviso, resumo, erros, sodexo)
             if a.testar_aviso:
                 linhas = texto.splitlines()
                 linhas[0] = "🔔 TESTE de aviso Sem POS/Pagamentos (nada foi importado; situação atual no Consinco)"

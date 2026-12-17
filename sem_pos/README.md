@@ -74,6 +74,17 @@ desligado é recuperado no dia seguinte. Para baixar de novo um dia: `executar_v
 - `sql_vinculo_sodexo/`: V0 (backup), V1 (vincula + Salvar, **grava, só com autorização**), V2 (confere), V9 (desfaz linhas em P).
 - Documentação: `../docs/Documentacao_SemPOS_Pagamentos_SODEXO.pdf`.
 
+### SODEXO automático na importação (`sodexo_vinculo.py`)
+
+Depois de importar cada arquivo Sem POS, `importa_view_consinco.py --executar` vincula sozinho as SODEXO
+rejeitadas que têm **um único** título certo: mesma loja, código de autorização = NSU do View, mesma
+data e valor com diferença de até R$ 0,05, título em aberto e não conciliado. É o mesmo que o V1 e que o
+botão "Vincular Transação" da CAP00064, seguido do Salvar (`FIP_EXECUTARPROCESSO`). Backup em
+`BV_BKP_SODEXO_VINC` (lote `SDX_AAAAMMDD_HHMMSS`; a tabela é criada se não existir).
+Ficam rejeitadas e aparecem no aviso/relatório: ambíguas (2+ títulos), sem título em aberto (ex.: já
+quitado à mão) e título com data/valor diferente. Desligar: `--sem-sodexo` ou `BV_SODEXO_AUTO=0` no `.env`.
+Só vale para arquivo importado pelo script; para arquivo importado à mão use `V1_vincula_sodexo.sql`.
+
 ## Avisos e relatório completo (mesmas regras da rotina POS)
 
 `aviso_view.py` usa o `notificar.py` da pasta de cima e as mesmas chaves do `.env`:
